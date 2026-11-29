@@ -1093,7 +1093,6 @@ const PRINT_TYPES={
 function defaultPrint(){const o={};for(const k in PRINT_TYPES){o[k]={title:PRINT_TYPES[k].title,paper:PRINT_TYPES[k].paper,orientation:'portrait',showLogo:true,showPrincipal:true,letterhead:'none',showCompany:true,fontSize:k==='invoice'?11:12,mTop:10,mRight:10,mBottom:10,mLeft:10,lhTop:38,lhBottom:22,copyLabels:k==='invoice'?'Customer copy, Office copy':'',footer:'',signatures:k==='invoice'?'Booker, Supply Man, Customer':k==='salary'?'Accountant, Employee':'Prepared by, Approved by',copies:1}}return o}
 const MODULES=[
   {id:'dashboard',label:'Dashboard',icon:'📊',group:'Main'},
-  {id:'pulse',label:'Executive pulse (health score)',icon:'💓',group:'Main'},
   {id:'taxreport',label:'Tax report',icon:'🧮',group:'Reports'},
   {id:'pos',label:'Order booking / POS',icon:'🛒',group:'Sales'},
   {id:'orderSync',label:'Sync & Day End',icon:'🔄',group:'Sales'},
@@ -1296,7 +1295,7 @@ function canSee(mid){
   if(m.devOnly)return isDev();
   if(mid==='companies'||mid==='masterSheet')return CO.on&&isAdmin();
   if(mid==='actlog')return isAdmin();
-  if(mid==='pulse'||mid==='taxreport')return isAdmin()||!!(ME.perms&&ME.perms.includes(mid));
+  if(mid==='taxreport')return isAdmin()||!!(ME.perms&&ME.perms.includes(mid));
   if(mid==='stocktransfer')return CO.on&&CO.list.length>1&&(isAdmin()||!!(ME.perms&&ME.perms.includes(mid)));
   if(mid==='quotes')return isAdmin()||ME.role==='kpo'||ME.role==='booker'||!!(ME.perms&&ME.perms.includes(mid));
   if(mid==='pgroups'||mid==='cashreg'||mid==='commission'||mid==='recReports')return isAdmin()||!!(ME.perms&&ME.perms.includes(mid));
@@ -4185,7 +4184,7 @@ VIEWS.actlog=el=>{
         cols:[{t:'Waqt'},{t:'User'},{t:'Module'},{t:'Kya hua'},{t:'Record'},{t:'Detail'},{t:'Purani value'},{t:'Nayi value'}],rows:sh.map(a=>[a.at,a.user,a.module,a.action,a.record,a.details,a.before||'',a.after||''])}}})};
 
 /* =====================================================================
-   ROUND 3: Quotation & drafts • Stock transfer • Executive pulse • Tax report
+   ROUND 3: Quotation & drafts • Stock transfer • Tax report
    ===================================================================== */
 /* ---- Quotation / Draft ---- */
 let QT=null;
@@ -4288,41 +4287,6 @@ VIEWS.taxreport=el=>{
       cols:[{t:'Company'},{t:'Inv #'},{t:'Date'},{t:'Customer'},{t:'Taxable',n:1},{t:'Tax',n:1},{t:'Total',n:1}],
       rows:inv.sort((a,b)=>String(a.date).localeCompare(b.date)).map(i=>[i._co,i.no,fmtDate(i.date),i.shopName||'',r2(N(i.net)-N(i.tax)),N(i.tax),N(i.net)]),foot:['Total','','','',taxable,tax,sum(inv,i=>i.net)]}};
   reportBlock(el,{title:'Tax report (sales tax)',printType:'report',filters:dateRange('tx',thisMonth()+'-01',today())+(CO.on?F('Company',sel('txC',[{v:'cur',t:'Sirf ye company'},{v:'all',t:'Sab companies'}],'cur')):''),build:mk});
-};
-
-/* ---- Executive pulse: business health score ---- */
-function pulseCalc(){
-  const t=today(),m0=t.slice(0,8)+'01',pm0=msShift(m0,-1),pmt=msShift(t,-1);
-  const cur=pnl(m0,t),prev=pnl(pm0,pmt);const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  const sales=cur.sales,net=cur.net,margin=sales>0?net/sales:(net<0?-1:0);
-  const udhaar=sum(DB.shops,sh=>Math.max(0,shopDue(sh.id)));const s30=sum(activeInv().filter(i=>inRange(i.date,addDays(t,-29),t)),i=>i.net);const dso=s30>0?udhaar/(s30/30):(udhaar>0?120:0);
-  const rec=sum(approvedRec().filter(r=>inRange(r.date,m0,t)),r=>r.amount)+sum(DB.collections.filter(c=>inRange(c.date,m0,t)),c=>c.amount);
-  const prods=DB.products.filter(isOn);const neg=prods.filter(p=>stockOf(p.id)<0),zero=prods.filter(p=>stockOf(p.id)===0);const inS=prods.length?(prods.length-neg.length-zero.length)/prods.length:1;
-  const pend=DB.recoveries.filter(r=>r.status==='pending').length,deo=!!dayEndOverdue(),bk=DB.meta.lastBackup?(Date.now()-DB.meta.lastBackup)/864e5:99;
-  const expR=sales>0?cur.exp/sales:(cur.exp>0?1:0);
-  const growth=prev.sales>0?(sales-prev.sales)/prev.sales:0;
-  const F=[
-   {k:'Munafa (profit margin)',w:25,v:clamp(40+margin*600,0,100),note:sales>0?'Is mahine net profit '+money(net)+' ('+(margin*100).toFixed(1)+'% of sale)':'Is mahine abhi sale nahi'},
-   {k:'Sale ki raftaar',w:15,v:prev.sales>0?clamp(60+growth*200,0,100):60,note:prev.sales>0?'Pichle mahine ke muqable '+(growth>=0?'+':'')+(growth*100).toFixed(1)+'%':'Pichle mahine ka data nahi'},
-   {k:'Udhaar / recovery',w:20,v:clamp(100-(dso-15)*100/75,0,100),note:'Baqaya '+money(udhaar)+' (taqreeban '+Math.round(dso)+' din ki sale) • is mahine recovery '+money(rec)},
-   {k:'Stock ki sehat',w:15,v:clamp(inS*100-neg.length*5,0,100),note:prods.length?(prods.length-neg.length-zero.length)+'/'+prods.length+' products mein stock hai'+(neg.length?' • '+neg.length+' ka stock minus':'')+(zero.length?' • '+zero.length+' khatam':''):'Koi product nahi'},
-   {k:'Kharche ka control',w:10,v:clamp(100-(expR-.10)*100/.20,0,100),note:sales>0?'Kharche = sale ka '+(expR*100).toFixed(1)+'%':'Kharche '+money(cur.exp)},
-   {k:'Ma\'amool (operations)',w:15,v:clamp(100-Math.min(60,pend*5)-(deo?20:0)-(bk>2?20:0),0,100),note:(pend?pend+' recovery approval baqi • ':'')+(deo?'Day End baqi • ':'')+(bk>2?'Backup purana ('+(bk>=99?'kabhi nahi':Math.round(bk)+' din')+') • ':'')+((!pend&&!deo&&bk<=2)?'Sab theek':'')}
-  ];
-  const score=Math.round(sum(F,f=>f.v*f.w)/100);
-  const top=DB.shops.map(sh=>({n:sh.name,d:shopDue(sh.id)})).filter(x=>x.d>0).sort((a,b)=>b.d-a.d).slice(0,3);
-  const alerts=[];if(neg.length)alerts.push('Minus stock: '+neg.slice(0,3).map(p=>p.name).join(', ')+(neg.length>3?'…':''));if(net<0)alerts.push('Is mahine nuqsan: '+money(net));if(pend)alerts.push(pend+' recovery approval ka intezar');if(deo)alerts.push('Day End baqi hai');if(bk>2)alerts.push('Backup purana hai');if(top.length)alerts.push('Sab se zyada udhaar: '+top.map(x=>x.n+' ('+money(x.d)+')').join(', '));
-  return{score,F,alerts,sales,net,udhaar};
-}
-const pulseColor=s=>s>=75?'#1e7a56':s>=50?'#d99a1c':'#c0392b';
-const pulseWord=s=>s>=75?'Sehatmand':s>=50?'Nigrani chahiye':'Khatre mein';
-VIEWS.pulse=el=>{
-  const list=CO.on?CO.list.map(c=>({id:c.id,name:CO.name(c.id),...CO.withCo(c.id,pulseCalc)})):[{id:'main',name:S().companyName||'Company',...pulseCalc()}];
-  const card=x=>`<div class="card"><div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><div style="width:130px;height:130px;border-radius:50%;background:conic-gradient(${pulseColor(x.score)} ${x.score*3.6}deg,#8882 0);display:flex;align-items:center;justify-content:center"><div style="width:100px;height:100px;border-radius:50%;background:var(--card,#fff);display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:34px;color:${pulseColor(x.score)}">${x.score}</b><small>/100</small></div></div>
-    <div style="flex:1;min-width:220px"><h3 style="margin:0">${esc(x.name)}</h3><div style="font-size:18px;font-weight:700;color:${pulseColor(x.score)}">${pulseWord(x.score)}</div><div class="small muted">Is mahine sale ${money(x.sales)} • net profit ${money(x.net)} • baqaya udhaar ${money(x.udhaar)}</div></div></div>
-    <div class="mt">${x.F.map(f=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span><b>${esc(f.k)}</b> <span class="muted">(${f.w}%)</span></span><b style="color:${pulseColor(f.v)}">${Math.round(f.v)}</b></div><div style="height:9px;border-radius:6px;background:#8882"><div style="height:9px;border-radius:6px;width:${Math.round(f.v)}%;background:${pulseColor(f.v)}"></div></div><div class="small muted">${esc(f.note)}</div></div>`).join('')}</div>
-    ${x.alerts.length?`<div class="note mt"><b>Dhyan dein:</b><ul style="margin:4px 0 0 18px;padding:0">${x.alerts.map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`:'<div class="note mt">✅ Koi khaas masla nahi.</div>'}</div>`;
-  el.innerHTML=`<div class="card"><h3>Executive pulse — karobar ki sehat (0 se 100)</h3><p class="muted small">Score is mahine ke munafa, sale ki raftaar, udhaar/recovery, stock, kharche aur daily kaam se banta hai. 75+ sehatmand, 50-74 nigrani, 50 se kam khatre mein.</p></div>`+list.map(card).join('');
 };
 
 /* =====================================================================
