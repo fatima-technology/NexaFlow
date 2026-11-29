@@ -76,6 +76,13 @@ Rules band date par orders ka create/update rokte hain aur `dayEnds` ko create-o
 ## Round 2: Master sheet mein har company ka scorecard
 Har company ke liye: bara PROFIT / LOSS nishan, pichle mahine se sale aur net profit ka % muqabla, pichle 6 mahine ka graph (sale + net), recovery aur baqaya udhaar, top 5 brands aur top 5 shops.
 
+## Round 3
+- **Quotation & drafts** (Sales): quotation / draft banayein, print, "Invoice banayein" se items POS mein; invoice save hote hi quotation "Converted".
+- **Stock transfer (company se company)** (Purchase & stock; sirf multi-company): maal ek company se doosri mein (cost par), history dono mein.
+- **Executive pulse** (Main): 0-100 health score (munafa, sale raftaar, udhaar/recovery, stock, kharche, daily kaam) har company ka.
+- **Tax report** (Reports): sales tax mahine-wise aur invoice-wise, ek ya sab companies.
+- **Field app (Android)**: ab multi-company backup samajhti hai: company chunne ka dropdown, har entry company ke tag ke saath sync hoti hai, customer-group rate bhi.
+
 ## Naye device par login (developer ke baghair)
 - Naye laptop par .exe kholne par (ya pehla login try karne par) window aati hai: **Client code + username + password**. App cloud ke aakhri Day End backup se password ka *hash* check karti hai (plain password kahin save nahi hota). Theek ho to data aur users khud wapas aate hain aur login ho jata hai. Developer / admin password nahi poochha jata.
 - Admin apna Client code **Backup & day end** screen par dekh sakta hai. Client ko bas code + username + password dena hai.

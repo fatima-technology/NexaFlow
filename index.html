@@ -1093,11 +1093,14 @@ const PRINT_TYPES={
 function defaultPrint(){const o={};for(const k in PRINT_TYPES){o[k]={title:PRINT_TYPES[k].title,paper:PRINT_TYPES[k].paper,orientation:'portrait',showLogo:true,showPrincipal:true,letterhead:'none',showCompany:true,fontSize:k==='invoice'?11:12,mTop:10,mRight:10,mBottom:10,mLeft:10,lhTop:38,lhBottom:22,copyLabels:k==='invoice'?'Customer copy, Office copy':'',footer:'',signatures:k==='invoice'?'Booker, Supply Man, Customer':k==='salary'?'Accountant, Employee':'Prepared by, Approved by',copies:1}}return o}
 const MODULES=[
   {id:'dashboard',label:'Dashboard',icon:'📊',group:'Main'},
+  {id:'pulse',label:'Executive pulse (health score)',icon:'💓',group:'Main'},
+  {id:'taxreport',label:'Tax report',icon:'🧮',group:'Reports'},
   {id:'pos',label:'Order booking / POS',icon:'🛒',group:'Sales'},
   {id:'orderSync',label:'Sync & Day End',icon:'🔄',group:'Sales'},
   {id:'liveOrders',label:'Booker orders (live)',icon:'📡',group:'Sales',hideNav:true},
   {id:'mobileInbox',label:'Mobile inbox (APK)',icon:'📱',group:'Sales',hideNav:true},
   {id:'invoices',label:'Sales invoices',icon:'📄',group:'Sales'},
+  {id:'quotes',label:'Quotation & drafts',icon:'📝',group:'Sales'},
   {id:'delivery',label:'Delivery dates',icon:'📅',group:'Sales'},
   {id:'picklist',label:'Picklist / load sheet',icon:'🚚',group:'Sales'},
   {id:'returns',label:'Returns',icon:'🔄',group:'Sales'},
@@ -1106,6 +1109,7 @@ const MODULES=[
   {id:'purchases',label:'Purchase invoices',icon:'📑',group:'Purchase & stock'},
   {id:'suppliers',label:'Supplier dues',icon:'📒',group:'Purchase & stock'},
   {id:'products',label:'Products & stock',icon:'📦',group:'Purchase & stock'},
+  {id:'stocktransfer',label:'Stock transfer (company se company)',icon:'🔀',group:'Purchase & stock'},
   {id:'collection',label:'Supply man collection',icon:'💵',group:'Recovery'},
   {id:'smhisab',label:'Supply man hisab',icon:'🧮',group:'Recovery'},
   {id:'recovery',label:'Market recovery',icon:'💰',group:'Recovery'},
@@ -1170,7 +1174,7 @@ function freshDB(){return{
   ],
   products:[],shops:[],invoices:[],purchases:[],supplierPayments:[],recoveries:[],collections:[],returns:[],claims:[],stockAdj:[],mobileDone:{},
   expenses:[],accounts:[{id:'acc_cash',name:'Cash in hand',type:'cash',opening:0,openingDate:today()}],transfers:[],
-  staffAdv:[],salarySetup:{},attendance:{},attendanceLogs:[],salaries:[],investors:[],investorTxns:[],activity:[],cashCounts:[],priceGroups:[],dayEnds:[],picklists:[],counters:{inv:0,pur:0,clm:0,pick:0,rcpt:0},
+  staffAdv:[],salarySetup:{},attendance:{},attendanceLogs:[],salaries:[],investors:[],investorTxns:[],activity:[],cashCounts:[],priceGroups:[],quotes:[],stockTransfers:[],dayEnds:[],picklists:[],counters:{inv:0,pur:0,clm:0,pick:0,rcpt:0,qt:0},
   licence:{limit:200,unlimited:false,devName:'Fatima-Tech',phone:'',whatsapp:'',email:'',message:'Your free limit of invoices is complete. Please purchase the full version to continue.'}
 }}
 
@@ -1292,6 +1296,9 @@ function canSee(mid){
   if(m.devOnly)return isDev();
   if(mid==='companies'||mid==='masterSheet')return CO.on&&isAdmin();
   if(mid==='actlog')return isAdmin();
+  if(mid==='pulse'||mid==='taxreport')return isAdmin()||!!(ME.perms&&ME.perms.includes(mid));
+  if(mid==='stocktransfer')return CO.on&&CO.list.length>1&&(isAdmin()||!!(ME.perms&&ME.perms.includes(mid)));
+  if(mid==='quotes')return isAdmin()||ME.role==='kpo'||ME.role==='booker'||!!(ME.perms&&ME.perms.includes(mid));
   if(mid==='pgroups'||mid==='cashreg'||mid==='commission'||mid==='recReports')return isAdmin()||!!(ME.perms&&ME.perms.includes(mid));
   if(mid==='smhisab')return isAdmin()||ME.role==='kpo'||!!(ME.perms&&ME.perms.includes(mid));
   if(mid==='orderSync')return ME.role==='booker';
@@ -2241,7 +2248,7 @@ VIEWS.pos=el=>{
     ${F('Delivery date',inp('pDel',ed?ed.deliveryDate:addDays(today(),1),'date'))}
     ${F('Order booker',ME.role==='booker'?`<input readonly value="${esc(ME.name||ME.username)}"><input type="hidden" id="pBooker" value="${ME.id}">`:sel('pBooker',[...bookers,...DB.users.filter(u=>u.role==='admin')].map(u=>({v:u.id,t:u.name||u.username})),ed?ed.bookerId:(bookers[0]||{}).id))}
     ${F('Supply man',sel('pSM',sms.map(u=>({v:u.id,t:u.name||u.username})),ed?ed.supplymanId:'','— later —'))}
-    ${F('Shop',sel('pShop',shops.map(s=>({v:s.id,t:shopLabel(s)})),ed?ed.shopId:'','Select shop'),'full-m')}
+    ${F('Shop',sel('pShop',shops.map(s=>({v:s.id,t:shopLabel(s)})),ed?ed.shopId:(POS.shopId||''),'Select shop'),'full-m')}
     ${F('Payment',sel('pPay',[{v:'credit',t:'Credit'},{v:'cash',t:'Cash'}],ed?ed.payType:'credit'))}
     ${F('Cash account',sel('pAcc',accOptions(),ed?ed.accountId:'acc_cash'))}
    </div><div class="prod-hint" id="pShopInfo"></div></div>
@@ -2295,6 +2302,7 @@ VIEWS.pos=el=>{
     const rec={date:V('pDate'),deliveryDate:V('pDel')||V('pDate'),bookerId:V('pBooker'),bookerName:bk?bk.name||bk.username:'',supplymanId:V('pSM'),supplyman:sm?sm.name||sm.username:'',shopId:shop.id,shopName:shop.name,route:shop.route||'',payType:V('pPay'),accountId:V('pAcc')||'acc_cash',items:POS.items,gross:T.g,discount:T.d,tax:T.tax,net:T.net};
     let iv;if(ed){const SB=snapRec(ed);Object.assign(ed,rec,{editedBy:ME.username,editedAt:nowStamp()});iv=ed;logEdit('Sales','Invoice edited',ed.no,money(T.net),SB,ed)}
     else{DB.meta.invMade=invUsed()+1;iv={id:ME.role==='booker'?uuid():uid(),no:nextNo('inv',S().invoicePrefix||'INV-'),status:'booked',createdBy:ME.username,createdAt:nowStamp(),...rec};DB.invoices.push(iv);log('Sales','Invoice created',iv.no,shop.name+' '+money(T.net))}
+    if(POS.fromQuote){const q=byId('quotes',POS.fromQuote);if(q){q.status='converted';q.invoiceNo=iv.no;q.convertedAt=nowStamp();log('Quotation','Converted to invoice',q.no,iv.no)}}
     save();if(ME.role==='booker')Orders.queue(iv);POS={items:[],editId:null};toast('Invoice '+iv.no+' saved.');if(print)printInvoice(iv);render();
   };
   $('#pSave').onclick=()=>saveInv(false);$('#pSavePrint').onclick=()=>saveInv(true);
@@ -4175,6 +4183,147 @@ VIEWS.actlog=el=>{
       const sh=l.slice(0,1000);
       return{sub:l.length+' entries'+(l.length>sh.length?' (pehli 1000)':''),cards:[['Entries',l.length],['Delete',l.filter(a=>kindOf(a)==='delete').length],['Edit',l.filter(a=>kindOf(a)==='edit').length]],
         cols:[{t:'Waqt'},{t:'User'},{t:'Module'},{t:'Kya hua'},{t:'Record'},{t:'Detail'},{t:'Purani value'},{t:'Nayi value'}],rows:sh.map(a=>[a.at,a.user,a.module,a.action,a.record,a.details,a.before||'',a.after||''])}}})};
+
+/* =====================================================================
+   ROUND 3: Quotation & drafts • Stock transfer • Executive pulse • Tax report
+   ===================================================================== */
+/* ---- Quotation / Draft ---- */
+let QT=null;
+const qtTotals=q=>{const g=sum(q.items,i=>i.gross),d=sum(q.items,i=>i.disc);const tax=r2((g-d)*N(S().taxPercent)/100);return{g,d,tax,net:r2(g-d+tax)}};
+function qtPrint(q){const T=qtTotals(q),sh=byId('shops',q.shopId)||{};
+  printDoc('report',`<div class="meta"><div><b>No:</b> ${esc(q.no)}</div><div><b>Date:</b> ${fmtDate(q.date)}</div><div><b>Valid until:</b> ${fmtDate(q.valid)}</div><div><b>Customer:</b> ${esc(q.shopName||'—')}${sh.phone?' • '+esc(sh.phone):''}</div></div>`+
+    tableHTMLPrint([{t:'Product'},{t:'Qty (pcs)',n:1},{t:'Rate',n:1},{t:'Discount',n:1},{t:'Total',n:1}],q.items.map(i=>[i.name,i.pcs,fmt(i.rate),fmt(i.disc),fmt(i.gross-i.disc)]))+
+    `<table class="tot"><tr><td>Gross</td><td class="n">${fmt(T.g)}</td></tr><tr><td>Discount</td><td class="n">${fmt(T.d)}</td></tr>${T.tax?`<tr><td>Tax</td><td class="n">${fmt(T.tax)}</td></tr>`:''}<tr><td><b>Total</b></td><td class="n"><b>${fmt(T.net)}</b></td></tr></table>${q.note?`<p>${esc(q.note)}</p>`:''}<p class="small">Ye quotation hai, invoice nahi. Rate aur maal ki dastiyabi tareekh tak hi valid.</p>`,{title:(q.type==='draft'?'DRAFT ':'QUOTATION ')+q.no})}
+function qtToInvoice(q){
+  if(!q.items.length)return toast('Items nahi hain.',true);if(!q.shopId)return toast('Pehle customer (shop) chunein.',true);
+  POS={items:q.items.map(i=>({...i})),editId:null,shopId:q.shopId,fromQuote:q.id};go('pos');toast('Items POS mein aa gaye. Payment chun kar Save karein, quotation khud "Converted" ho jayegi.')}
+VIEWS.quotes=el=>{
+  const shops=visibleShops();const mine=ME.role==='booker'&&!isAdmin();
+  const list=()=>DB.quotes.filter(q=>!mine||q.by===ME.username).slice().reverse();
+  const stBadge=q=>q.status==='converted'?badge('Invoice '+(q.invoiceNo||''),'ok'):q.status==='cancelled'?badge('Cancelled','bad'):q.type==='draft'?badge('Draft','warn'):(q.valid&&q.valid<today()?badge('Expired','bad'):badge('Open','info'));
+  const draw=()=>{
+    el.innerHTML=`<div class="card"><h3>Quotations & drafts<span class="sp"></span><button class="btn sm pri" id="qtNew">➕ Naya</button></h3>
+     <p class="muted small">Quotation: customer ko rate bhejne ke liye (stock ya hisab mein koi asar nahi). Draft: adhoori entry jo baad mein mukammal karni hai. "Invoice banayein" se items POS mein chale jate hain.</p>
+     ${table([{t:'No'},{t:'Date'},{t:'Type'},{t:'Customer'},{t:'Items',n:1},{t:'Total',n:1},{t:'Status'},{t:''}],list().map(q=>[esc(q.no),fmtDate(q.date),q.type==='draft'?'Draft':'Quotation',esc(q.shopName||'—'),q.items.length,fmt(qtTotals(q).net),stBadge(q),
+      `<div class="row"><button class="btn sm" data-qp="${q.id}" title="Print">🖨️</button>${q.status==='open'?`<button class="btn sm" data-qe="${q.id}">✏️</button><button class="btn sm pri" data-qi="${q.id}">📄 Invoice banayein</button><button class="btn sm bad" data-qc="${q.id}">✖</button>`:''}</div>`]))}</div>`;
+    $('#qtNew').onclick=()=>{QT={id:'',type:'quotation',date:today(),valid:addDays(today(),7),shopId:'',note:'',items:[]};edit()};
+    $$('[data-qp]').forEach(b=>b.onclick=()=>qtPrint(byId('quotes',b.dataset.qp)));
+    $$('[data-qe]').forEach(b=>b.onclick=()=>{const q=byId('quotes',b.dataset.qe);QT=JSON.parse(JSON.stringify(q));edit()});
+    $$('[data-qi]').forEach(b=>b.onclick=()=>qtToInvoice(byId('quotes',b.dataset.qi)));
+    $$('[data-qc]').forEach(b=>b.onclick=()=>{const q=byId('quotes',b.dataset.qc);confirmBox(q.no+' cancel karein?',()=>{q.status='cancelled';log('Quotation','Cancelled',q.no);save();draw()})});
+  };
+  const edit=()=>{
+    const q=QT;el.innerHTML=`<div class="card"><h3>${q.id?'Edit '+esc(q.no):'Naya quotation / draft'}</h3><div class="grid">
+      ${F('Type',sel('qType',[{v:'quotation',t:'Quotation (customer ko bhejna)'},{v:'draft',t:'Draft (adhoori entry)'}],q.type))}${F('Date',inp('qDate',q.date,'date'))}${F('Valid until',inp('qValid',q.valid||'','date'))}
+      ${F('Customer (shop)',sel('qShop',shops.map(s=>({v:s.id,t:shopLabel(s)})),q.shopId,'— chunein —'),'wide')}${F('Note',inp('qNote',q.note),'wide')}</div></div>
+     <div class="card"><h3>Items</h3><div class="grid">${F('Product',`<input id="qProd" list="qProdL" placeholder="Naam ya code"><datalist id="qProdL">${DB.products.filter(isOn).map(p=>`<option value="${esc(p.name)}">${esc([p.sku,p.brand].filter(Boolean).join(' • '))}</option>`).join('')}</datalist>`,'wide')}
+      ${F('Qty (pcs)',inp('qPcs','','number','inputmode="numeric"'))}${F('Rate / pc',inp('qRate','','number','step="any"'))}${F('Discount (Rs total)',inp('qDisc','','number','step="any"'))}</div>
+      <div class="row mt"><button class="btn pri" id="qAdd">➕ Add</button></div><div id="qItems" class="mt"></div><div id="qTot" class="small mt"></div>
+      <div class="row mt"><button class="btn pri" id="qSave">💾 Save</button><button class="btn" id="qSavePrint">💾🖨️ Save + print</button><button class="btn" id="qBack">Wapas</button></div></div>`;
+    const find=()=>{const v=V('qProd').toLowerCase();return DB.products.filter(isOn).find(p=>p.name.toLowerCase()===v||(p.sku&&p.sku.toLowerCase()===v))};
+    const sh=()=>byId('shops',V('qShop'));
+    $('#qProd').oninput=()=>{const p=find();if(p)$('#qRate').value=rateFor(p,sh())||''};$('#qShop').onchange=()=>{$('#qProd').oninput()};
+    const items=()=>{$('#qItems').innerHTML=table([{t:'Product'},{t:'Pcs',n:1},{t:'Rate',n:1},{t:'Discount',n:1},{t:'Total',n:1},{t:''}],q.items.map((i,ix)=>[esc(i.name),i.pcs,fmt(i.rate),fmt(i.disc),fmt(i.gross-i.disc),`<button class="btn sm bad" data-qr="${ix}">✕</button>`]));
+      const T=qtTotals(q);$('#qTot').innerHTML=`Gross <b>${money(T.g)}</b> • Discount <b>${money(T.d)}</b>${T.tax?' • Tax <b>'+money(T.tax)+'</b>':''} • Total <b>${money(T.net)}</b>`;
+      $$('[data-qr]').forEach(b=>b.onclick=()=>{q.items.splice(+b.dataset.qr,1);items()})};items();
+    $('#qAdd').onclick=()=>{const p=find();if(!p)return toast('Product chunein.',true);const pcs=Math.round(N(V('qPcs')));if(pcs<=0)return toast('Qty likhein.',true);const rate=N(V('qRate'))||rateFor(p,sh());const gross=r2(pcs*rate),disc=Math.min(gross,N(V('qDisc')));
+      q.items.push({productId:p.id,name:p.name,brand:p.brand||'',packing:N(p.packing),pcs,rate,retail:N(p.retailPc),gross,discType:'flat',discVal:disc,disc,cost:r2(costPerPc(p.id))});
+      ['qProd','qPcs','qRate','qDisc'].forEach(i=>$('#'+i).value='');items()};
+    const store=print=>{q.type=V('qType');q.date=V('qDate');q.valid=V('qValid');q.shopId=V('qShop');q.note=V('qNote');
+      if(!q.items.length)return toast('Kam az kam ek item add karein.',true);if(q.type==='quotation'&&!q.shopId)return toast('Quotation ke liye customer chunein.',true);
+      const shp=byId('shops',q.shopId);q.shopName=shp?shp.name:'';const T=qtTotals(q);Object.assign(q,{gross:T.g,discount:T.d,tax:T.tax,net:T.net});
+      if(q.id){const old=byId('quotes',q.id),sb=snapRec(old);Object.assign(old,q);logEdit('Quotation','Quotation edited',old.no,money(T.net),sb,old);QT=old}
+      else{q.id=uid();q.no=nextNo('qt','QT-');q.status='open';q.by=ME.username;q.at=nowStamp();DB.quotes.push(q);log('Quotation',q.type==='draft'?'Draft saved':'Quotation created',q.no,(q.shopName||'—')+' '+money(T.net))}
+      save();toast(q.no+' save ho gaya.');if(print)qtPrint(byId('quotes',q.id));QT=null;draw()};
+    $('#qSave').onclick=()=>store(false);$('#qSavePrint').onclick=()=>store(true);$('#qBack').onclick=()=>{QT=null;draw()};
+  };
+  if(QT)edit();else draw();
+};
+
+/* ---- Stock transfer (company se company) ---- */
+VIEWS.stocktransfer=el=>{
+  if(!CO.on||CO.list.length<2){el.innerHTML='<div class="card"><h3>Stock transfer</h3><p class="note">Ye tab kaam karta hai jab 2 ya zyada companies on hon.</p></div>';return}
+  const others=CO.list.filter(c=>c.id!==CO.cur).map(c=>({v:c.id,t:CO.name(c.id)}));
+  el.innerHTML=`<div class="card"><h3>Stock transfer: ${esc(CO.name(CO.cur))} se doosri company ko</h3><p class="muted small">Maal is company ke stock se kam hoga aur doosri company ke stock mein barh jayega (cost par). Doosri company mein product ka naam na mile to naya product khud ban jata hai.</p>
+   <div class="grid">${F('Kis company ko',sel('stTo',others,others[0].v))}${F('Tareekh',inp('stD',today(),'date'))}
+   ${F('Product',`<input id="stP" list="stPL" placeholder="Naam ya code"><datalist id="stPL">${DB.products.filter(isOn).map(p=>`<option value="${esc(p.name)}">${esc([p.sku,p.brand].filter(Boolean).join(' • '))}</option>`).join('')}</datalist>`,'wide')}
+   ${F('Pieces',inp('stQ','','number','inputmode="numeric"'))}${F('Note',inp('stN'),'wide')}</div><p class="small muted mt" id="stInfo"></p>
+   <div class="row mt"><button class="btn pri" id="stGo">🔀 Transfer karein</button></div></div>
+   <div class="card"><h3>Transfer history</h3><div id="stH"></div></div>`;
+  const find=()=>{const v=V('stP').toLowerCase();return DB.products.filter(isOn).find(p=>p.name.toLowerCase()===v||(p.sku&&p.sku.toLowerCase()===v))};
+  $('#stP').oninput=()=>{const p=find();$('#stInfo').textContent=p?'Stock: '+splitPcs(p,stockOf(p.id))+' ('+fmt(stockOf(p.id))+' pcs)':''};
+  const hist=()=>{$('#stH').innerHTML=table([{t:'Date'},{t:'Direction'},{t:'Company'},{t:'Product'},{t:'Pcs',n:1},{t:'Value',n:1},{t:'By'},{t:'Note'}],DB.stockTransfers.slice().reverse().map(t=>[fmtDate(t.date),t.dir==='out'?'Bheja':'Mila',esc(t.other),esc(t.productName),fmt(t.pcs),fmt(t.value),esc(t.by),esc(t.note||'')]))};hist();
+  $('#stGo').onclick=async()=>{const p=find(),to=V('stTo'),pcs=Math.round(N(V('stQ'))),d=V('stD');
+    if(!p)return toast('Product chunein.',true);if(pcs<=0)return toast('Pieces likhein.',true);if(!guard(d))return;
+    if(pcs>stockOf(p.id))return toast('Stock kam hai. Sirf '+fmt(stockOf(p.id))+' pcs maujood hain.',true);
+    const dest=CO.dbs[to];if(!dest)return toast('Company nahi mili.',true);
+    const from=CO.name(CO.cur),dn=CO.name(to),cost=r2(costPerPc(p.id)),val=r2(cost*pcs),id=uid(),note=V('stN');
+    confirmBox(pcs+' pcs "'+p.name+'" '+dn+' ko transfer karein?',async()=>{
+      /* pehle doosri company, phir apni: koi bhi galti ho to apni company ka stock na ghate */
+      let dp=dest.products.find(x=>(x.sku&&p.sku&&x.sku.toLowerCase()===p.sku.toLowerCase())||x.name.toLowerCase()===p.name.toLowerCase());
+      const created=!dp;if(!dp){dp={id:uid(),name:p.name,sku:p.sku||'',brand:p.brand||'',category:p.category||'General',packing:p.packing,costCtn:p.costCtn,tradePc:p.tradePc,retailPc:p.retailPc,openingPcs:0};dest.products.push(dp)}
+      dest.stockAdj=dest.stockAdj||[];dest.stockAdj.push({id:uid(),date:d,productId:dp.id,pcs,reason:'Stock transfer from '+from,by:ME.username});
+      dest.stockTransfers=dest.stockTransfers||[];dest.stockTransfers.push({id,date:d,dir:'in',other:from,productName:p.name,pcs,value:val,by:ME.username,note});
+      dest.activity.unshift({id:uid(),at:nowStamp(),user:ME.username,module:'Stock transfer',action:'Stock received',record:p.name,details:pcs+' pcs from '+from+(created?' (naya product bana)':'')});
+      dest.meta.updated=Date.now();
+      try{await kvSet(CO.key(to),JSON.stringify(dest))}catch(e){return toast('Doosri company mein save nahi hua: '+e.message+'. Kuch nahi badla.',true)}
+      DB.stockAdj.push({id:uid(),date:d,productId:p.id,pcs:-pcs,reason:'Stock transfer to '+dn,by:ME.username});
+      DB.stockTransfers.push({id,date:d,dir:'out',other:dn,productName:p.name,pcs,value:val,by:ME.username,note});
+      log('Stock transfer','Stock sent',p.name,pcs+' pcs to '+dn+' • '+money(val),'Stock: '+fmt(stockOf(p.id)+pcs)+' pcs','Stock: '+fmt(stockOf(p.id))+' pcs');
+      clearCache();save();toast('Transfer ho gaya: '+pcs+' pcs '+dn+' ko.');render()})};
+};
+
+/* ---- Tax report ---- */
+VIEWS.taxreport=el=>{
+  const mk=()=>{const f=V('txF'),t=V('txT'),all=V('txC')==='all'&&CO.on;
+    const calc=()=>{const inv=activeInv().filter(i=>inRange(i.date,f,t));return{rate:N(S().taxPercent),name:S().companyName||'',ntn:S().ntn||'',inv}};
+    const sets=all?CO.list.map(c=>({id:c.id,...CO.withCo(c.id,calc)})):[{id:CO.cur,...calc()}];
+    const inv=[].concat(...sets.map(x=>x.inv.map(i=>({...i,_co:x.name}))));
+    const taxable=sum(inv,i=>N(i.net)-N(i.tax)),tax=sum(inv,i=>i.tax);
+    const mo={};inv.forEach(i=>{const k=String(i.date).slice(0,7);const o=mo[k]=mo[k]||{n:0,taxable:0,tax:0,gross:0};o.n++;o.taxable+=N(i.net)-N(i.tax);o.tax+=N(i.tax);o.gross+=N(i.net)});
+    const withTax=inv.filter(i=>N(i.tax)>0),noTax=inv.filter(i=>!N(i.tax));
+    return{cards:[['Taxable sales (tax se pehle)',money(taxable)],['Sales tax collected',money(tax)],['Kul bill amount',money(sum(inv,i=>i.net))],['Tax wale / bina tax invoices',withTax.length+' / '+noTax.length]],
+      sub:sets.map(x=>x.name+(x.ntn?' (NTN '+x.ntn+')':'')+' • tax '+fmt(x.rate)+'%').join(' | ')+' • '+fmtDate(f)+' se '+fmtDate(t),
+      html:`<h4 class="mt">Mahine-wise tax summary</h4>`+table([{t:'Mahina'},{t:'Invoices',n:1},{t:'Taxable sales',n:1},{t:'Sales tax',n:1},{t:'Total bill',n:1}],Object.keys(mo).sort().map(k=>[k,mo[k].n,fmt(mo[k].taxable),fmt(mo[k].tax),fmt(mo[k].gross)]),['Total',inv.length,fmt(taxable),fmt(tax),fmt(sum(inv,i=>i.net))])+`<p class="small muted mt">Purchase par tax (input tax) abhi alag record nahi hota; ye report sirf sales ka tax dikhati hai. Tax % Developer control mein hai.</p><h4 class="mt">Invoice-wise detail</h4>`,
+      cols:[{t:'Company'},{t:'Inv #'},{t:'Date'},{t:'Customer'},{t:'Taxable',n:1},{t:'Tax',n:1},{t:'Total',n:1}],
+      rows:inv.sort((a,b)=>String(a.date).localeCompare(b.date)).map(i=>[i._co,i.no,fmtDate(i.date),i.shopName||'',r2(N(i.net)-N(i.tax)),N(i.tax),N(i.net)]),foot:['Total','','','',taxable,tax,sum(inv,i=>i.net)]}};
+  reportBlock(el,{title:'Tax report (sales tax)',printType:'report',filters:dateRange('tx',thisMonth()+'-01',today())+(CO.on?F('Company',sel('txC',[{v:'cur',t:'Sirf ye company'},{v:'all',t:'Sab companies'}],'cur')):''),build:mk});
+};
+
+/* ---- Executive pulse: business health score ---- */
+function pulseCalc(){
+  const t=today(),m0=t.slice(0,8)+'01',pm0=msShift(m0,-1),pmt=msShift(t,-1);
+  const cur=pnl(m0,t),prev=pnl(pm0,pmt);const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const sales=cur.sales,net=cur.net,margin=sales>0?net/sales:(net<0?-1:0);
+  const udhaar=sum(DB.shops,sh=>Math.max(0,shopDue(sh.id)));const s30=sum(activeInv().filter(i=>inRange(i.date,addDays(t,-29),t)),i=>i.net);const dso=s30>0?udhaar/(s30/30):(udhaar>0?120:0);
+  const rec=sum(approvedRec().filter(r=>inRange(r.date,m0,t)),r=>r.amount)+sum(DB.collections.filter(c=>inRange(c.date,m0,t)),c=>c.amount);
+  const prods=DB.products.filter(isOn);const neg=prods.filter(p=>stockOf(p.id)<0),zero=prods.filter(p=>stockOf(p.id)===0);const inS=prods.length?(prods.length-neg.length-zero.length)/prods.length:1;
+  const pend=DB.recoveries.filter(r=>r.status==='pending').length,deo=!!dayEndOverdue(),bk=DB.meta.lastBackup?(Date.now()-DB.meta.lastBackup)/864e5:99;
+  const expR=sales>0?cur.exp/sales:(cur.exp>0?1:0);
+  const growth=prev.sales>0?(sales-prev.sales)/prev.sales:0;
+  const F=[
+   {k:'Munafa (profit margin)',w:25,v:clamp(40+margin*600,0,100),note:sales>0?'Is mahine net profit '+money(net)+' ('+(margin*100).toFixed(1)+'% of sale)':'Is mahine abhi sale nahi'},
+   {k:'Sale ki raftaar',w:15,v:prev.sales>0?clamp(60+growth*200,0,100):60,note:prev.sales>0?'Pichle mahine ke muqable '+(growth>=0?'+':'')+(growth*100).toFixed(1)+'%':'Pichle mahine ka data nahi'},
+   {k:'Udhaar / recovery',w:20,v:clamp(100-(dso-15)*100/75,0,100),note:'Baqaya '+money(udhaar)+' (taqreeban '+Math.round(dso)+' din ki sale) • is mahine recovery '+money(rec)},
+   {k:'Stock ki sehat',w:15,v:clamp(inS*100-neg.length*5,0,100),note:prods.length?(prods.length-neg.length-zero.length)+'/'+prods.length+' products mein stock hai'+(neg.length?' • '+neg.length+' ka stock minus':'')+(zero.length?' • '+zero.length+' khatam':''):'Koi product nahi'},
+   {k:'Kharche ka control',w:10,v:clamp(100-(expR-.10)*100/.20,0,100),note:sales>0?'Kharche = sale ka '+(expR*100).toFixed(1)+'%':'Kharche '+money(cur.exp)},
+   {k:'Ma\'amool (operations)',w:15,v:clamp(100-Math.min(60,pend*5)-(deo?20:0)-(bk>2?20:0),0,100),note:(pend?pend+' recovery approval baqi • ':'')+(deo?'Day End baqi • ':'')+(bk>2?'Backup purana ('+(bk>=99?'kabhi nahi':Math.round(bk)+' din')+') • ':'')+((!pend&&!deo&&bk<=2)?'Sab theek':'')}
+  ];
+  const score=Math.round(sum(F,f=>f.v*f.w)/100);
+  const top=DB.shops.map(sh=>({n:sh.name,d:shopDue(sh.id)})).filter(x=>x.d>0).sort((a,b)=>b.d-a.d).slice(0,3);
+  const alerts=[];if(neg.length)alerts.push('Minus stock: '+neg.slice(0,3).map(p=>p.name).join(', ')+(neg.length>3?'…':''));if(net<0)alerts.push('Is mahine nuqsan: '+money(net));if(pend)alerts.push(pend+' recovery approval ka intezar');if(deo)alerts.push('Day End baqi hai');if(bk>2)alerts.push('Backup purana hai');if(top.length)alerts.push('Sab se zyada udhaar: '+top.map(x=>x.n+' ('+money(x.d)+')').join(', '));
+  return{score,F,alerts,sales,net,udhaar};
+}
+const pulseColor=s=>s>=75?'#1e7a56':s>=50?'#d99a1c':'#c0392b';
+const pulseWord=s=>s>=75?'Sehatmand':s>=50?'Nigrani chahiye':'Khatre mein';
+VIEWS.pulse=el=>{
+  const list=CO.on?CO.list.map(c=>({id:c.id,name:CO.name(c.id),...CO.withCo(c.id,pulseCalc)})):[{id:'main',name:S().companyName||'Company',...pulseCalc()}];
+  const card=x=>`<div class="card"><div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><div style="width:130px;height:130px;border-radius:50%;background:conic-gradient(${pulseColor(x.score)} ${x.score*3.6}deg,#8882 0);display:flex;align-items:center;justify-content:center"><div style="width:100px;height:100px;border-radius:50%;background:var(--card,#fff);display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-size:34px;color:${pulseColor(x.score)}">${x.score}</b><small>/100</small></div></div>
+    <div style="flex:1;min-width:220px"><h3 style="margin:0">${esc(x.name)}</h3><div style="font-size:18px;font-weight:700;color:${pulseColor(x.score)}">${pulseWord(x.score)}</div><div class="small muted">Is mahine sale ${money(x.sales)} • net profit ${money(x.net)} • baqaya udhaar ${money(x.udhaar)}</div></div></div>
+    <div class="mt">${x.F.map(f=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span><b>${esc(f.k)}</b> <span class="muted">(${f.w}%)</span></span><b style="color:${pulseColor(f.v)}">${Math.round(f.v)}</b></div><div style="height:9px;border-radius:6px;background:#8882"><div style="height:9px;border-radius:6px;width:${Math.round(f.v)}%;background:${pulseColor(f.v)}"></div></div><div class="small muted">${esc(f.note)}</div></div>`).join('')}</div>
+    ${x.alerts.length?`<div class="note mt"><b>Dhyan dein:</b><ul style="margin:4px 0 0 18px;padding:0">${x.alerts.map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`:'<div class="note mt">✅ Koi khaas masla nahi.</div>'}</div>`;
+  el.innerHTML=`<div class="card"><h3>Executive pulse — karobar ki sehat (0 se 100)</h3><p class="muted small">Score is mahine ke munafa, sale ki raftaar, udhaar/recovery, stock, kharche aur daily kaam se banta hai. 75+ sehatmand, 50-74 nigrani, 50 se kam khatre mein.</p></div>`+list.map(card).join('');
+};
 
 /* =====================================================================
    BACKUP & DAY END

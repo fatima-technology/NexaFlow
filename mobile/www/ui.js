@@ -42,9 +42,10 @@ const pickBtn=(id,label,ph)=>`<button type="button" class="pick" id="${id}">${la
 async function boot(){
   await DB.open();
   FS.code=(await DB.kv('code'))||'';FS.auth=await DB.kv('fsAuth');UPD_MODE=(await DB.kv('updMode'))==='manual'?'manual':'auto';
-  M=await DB.kv('master');await loadLocal();
+  M=await DB.kv('master');restoreMaster();await loadLocal();
   const sid=await DB.kv('session');
   if(M&&sid)ME=M.users.find(u=>u.id===sid)||null;
+  if(ME&&M.mc){const a=coList(ME);if(!a.length)ME=null;else if(!a.some(c=>c.id===M.cur))useCo(a[0].id)}
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   window.addEventListener('online',()=>{ONLINE=true;chrome()});window.addEventListener('offline',()=>{ONLINE=false;chrome()});
   /* over-the-air update (loader.js): restart at once on the login/setup screens, otherwise show a banner */
@@ -60,13 +61,14 @@ function render(){
   if(!ME)return loginView(app);
   const tabs=TABS[ME.role];if(!tabs.some(t=>t[0]===TAB))TAB='home';
   const pend=pendingN();
-  app.innerHTML=`<div class="shell"><header class="top"><div class="ttl"><b>${esc(M.settings.company)}</b><small>${esc(ME.name)} • ${ROLE_LABEL[ME.role]}</small></div>
+  app.innerHTML=`<div class="shell"><header class="top"><div class="ttl"><b>${esc(M.settings.company)}</b><small>${esc(ME.name)} • ${ROLE_LABEL[ME.role]}</small></div>${coList(ME).length>1?`<select id="coSw" aria-label="Company" style="max-width:42vw;padding:6px 8px;border-radius:10px;border:1px solid #8884;background:transparent;color:inherit;font-size:13px">${coList(ME).map(c=>`<option value="${esc(c.id)}"${c.id===M.cur?' selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
     <span class="net${ONLINE?'':' off'}" id="netChip"><i></i><span>${ONLINE?'Online':'Offline'}</span></span>
     <button class="iconbtn" id="btnSync" aria-label="Sync">🔄</button><button class="iconbtn" id="btnMe" aria-label="Menu">⋮</button></header>
     <main id="main"></main>
     <nav class="nav">${tabs.map(([k,ic,t])=>`<button data-tab="${k}" class="${k===TAB?'on':''}"><span>${ic}</span>${t}${k===(ME.role==='booker'?'orders':'home')&&pend?`<i class="dot">${pend}</i>`:''}</button>`).join('')}</nav></div>`;
   $$('[data-tab]').forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;render();$('#main').scrollTop=0});
   $('#btnSync').onclick=doSync;$('#btnMe').onclick=menuSheet;
+  if($('#coSw'))$('#coSw').onchange=async()=>{if(useCo($('#coSw').value)){await DB.setkv('master',masterForSave());ST.shopQ='';ST.order=null;ST.rec=null;ST.recv=null;TAB='home';render();toast('Company: '+M.settings.company)}};
   const v=(ME.role==='booker'?BOOKER:STORE)[TAB];v($('#main'));
   if(window.NFOTA&&NFOTA.pending){$('#main').insertAdjacentHTML('afterbegin','<div class="note">🆕 Naya update tayyar hai. <button class="btn sm pri" id="otaGo" style="margin-left:6px">Abhi lagayein</button></div>');$('#otaGo').onclick=()=>NFOTA.apply()}
 }
@@ -93,6 +95,7 @@ function loginView(app){
     $('#lgGo').disabled=true;$('#lgGo').textContent='Check ho raha hai…';await new Promise(r=>setTimeout(r,30));   // let the button repaint (hash is CPU heavy)
     const user=M.users.find(x=>x.username.toLowerCase()===u);
     if(!user||!verifyPass(user.username,p,user.pass)){$('#lgErr').textContent='Username ya password ghalat hai. (Naya user/password laptop par badla ho to menu se data refresh karein.)';$('#lgGo').disabled=false;$('#lgGo').textContent='Login';return}
+    if(M.mc){const a=coList(user);if(!a.length){$('#lgErr').textContent='Is user ko kisi company ka access nahi. Admin se poochhein.';$('#lgGo').disabled=false;$('#lgGo').textContent='Login';return}if(!a.some(c=>c.id===M.cur)){useCo(a[0].id);await DB.setkv('master',masterForSave())}}
     ME=user;TAB='home';await DB.setkv('session',user.id);render()};
   $('#lgGo').onclick=go;$('#lgP').onkeydown=e=>{if(e.key==='Enter')go()};
 }
@@ -204,13 +207,13 @@ function itemSheet(O,pid){
   const p=prod(pid);const inCart=sum(O.items.filter(i=>i.productId===pid),i=>i.pcs);const st=stockOf(pid)-inCart;
   openSheet(`<h2>${esc(p.name)}</h2><div class="note">Stock: <b>${splitPcs(p.packing,st)}</b> • Packing ${p.packing} • Trade/ctn ${money(p.tradePc*p.packing)}</div>
    <div class="two">${fld('Cartons',inp('iCtn','','number','inputmode="numeric" min="0"'))}${fld('Pieces',inp('iPcs','','number','inputmode="numeric" min="0"'))}</div>
-   ${fld('Rate / pc',inp('iRate',p.tradePc||'','number','step="0.01" inputmode="decimal"'))}
+   ${fld('Rate / pc',inp('iRate',rateFor(p,shop(O.shopId))||'','number','step="0.01" inputmode="decimal"'))}
    <div class="two">${fld('Discount',`<select id="iDT">${opts([{v:'pct',t:'% percent'},{v:'pc',t:'Rs / piece'},{v:'flat',t:'Rs total'}],'pct')}</select>`)}${fld('Value',inp('iDV','','number','step="0.01" inputmode="decimal"'))}</div>
    <button class="btn pri block" id="iOk">Add karein</button>`,()=>{
     $('#iOk').onclick=()=>{
       const pcs=N(V('iCtn'))*p.packing+N(V('iPcs'));if(pcs<=0)return toast('Carton ya pieces likhein.',true);
       if(pcs>st&&!M.settings.allowNeg)return toast('Stock kam hai. Sirf '+splitPcs(p.packing,st)+' maujood.',true);
-      const rate=N(V('iRate'))||p.tradePc;const gross=r2(pcs*rate);const dt=V('iDT'),dv=N(V('iDV'));
+      const rate=N(V('iRate'))||rateFor(p,shop(O.shopId));const gross=r2(pcs*rate);const dt=V('iDT'),dv=N(V('iDV'));
       const disc=r2(dt==='pct'?gross*dv/100:dt==='pc'?pcs*dv:dv);
       O.items.push({productId:p.id,name:p.name,brand:p.brand,packing:p.packing,pcs,rate,retail:p.retailPc,gross,discType:dt,discVal:dv,disc,cost:r2(p.costCtn/p.packing)});
       closeSheet();render()}});
