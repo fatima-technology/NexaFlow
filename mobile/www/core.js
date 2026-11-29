@@ -122,27 +122,46 @@ function extractMaster(db,bk){
   const sup=new Set();(db.purchases||[]).forEach(p=>p.supplier&&sup.add(p.supplier));(db.claims||[]).forEach(c=>c.supplier&&sup.add(c.supplier));(db.supplierPayments||[]).forEach(p=>p.supplier&&sup.add(p.supplier));
   return{
     bk,fetchedAtMs:Date.now(),
-    settings:{company:S.companyName||bk.company||'NexaFlow',currency:S.currency||'Rs.',ownOnly:S.bookerOwnShopsOnly!==false,allowNeg:S.allowNegativeStock!==false,creditBlock:!!S.creditLimitBlock,taxPercent:N(S.taxPercent)},
+    settings:{company:S.companyName||bk.company||'NexaFlow',currency:S.currency||'Rs.',ownOnly:S.bookerOwnShopsOnly!==false,allowNeg:S.allowNegativeStock!==false,creditBlock:!!S.creditLimitBlock,taxPercent:N(S.taxPercent),groups:(db.priceGroups||[]).map(g=>({id:g.id,name:g.name,base:g.base,adj:N(g.adj)}))},
     users:(db.users||[]).filter(u=>(u.role==='booker'||u.role==='storemanager')&&u.active!==false&&u.pass).map(u=>({id:u.id,username:u.username,name:u.name||u.username,role:u.role,pass:u.pass})),
-    shops:(db.shops||[]).map(s=>({id:s.id,name:s.name,owner:s.owner||'',phone:s.phone||'',route:s.route||'',address:s.address||'',bookerId:s.bookerId||'',creditLimit:N(s.creditLimit),due:r2(due[s.id]||0)})),
-    products:(db.products||[]).filter(p=>p.active!==false).map(p=>({id:p.id,name:p.name,sku:p.sku||'',brand:p.brand||'',packing:N(p.packing)||1,tradePc:N(p.tradePc),retailPc:N(p.retailPc),costCtn:N(p.costCtn),stock:Math.round(stock[p.id]||0)})),
+    shops:(db.shops||[]).map(s=>({id:s.id,name:s.name,owner:s.owner||'',phone:s.phone||'',route:s.route||'',address:s.address||'',bookerId:s.bookerId||'',creditLimit:N(s.creditLimit),groupId:s.groupId||'',due:r2(due[s.id]||0)})),
+    products:(db.products||[]).filter(p=>p.active!==false).map(p=>({id:p.id,name:p.name,sku:p.sku||'',brand:p.brand||'',packing:N(p.packing)||1,tradePc:N(p.tradePc),retailPc:N(p.retailPc),gp:p.gp||null,costCtn:N(p.costCtn),stock:Math.round(stock[p.id]||0)})),
     suppliers:[...sup].sort()
   };
 }
+/* Kayi companies: laptop ka backup "bundle" hota hai (har company ka alag data). Har company ka master alag rakha jata hai, phone par company chuni jati hai. */
+function buildMaster(db,bk){
+  if(!(db&&db.meta&&db.meta.mcBundle&&db.mc&&db.dbs))return extractMaster(db,bk);
+  const list=(db.mc.list||[]).filter(c=>db.dbs[c.id]);const data={};
+  list.forEach(c=>{const x=extractMaster(db.dbs[c.id],bk);data[c.id]={settings:x.settings,shops:x.shops,products:x.products,suppliers:x.suppliers}});
+  const users=(db.mc.users||[]).filter(u=>(u.role==='booker'||u.role==='storemanager')&&u.active!==false&&u.pass).map(u=>({id:u.id,username:u.username,name:u.name||u.username,role:u.role,pass:u.pass,companies:Array.isArray(u.companies)?u.companies:[]}));
+  const m={bk,fetchedAtMs:Date.now(),settings:null,users,shops:[],products:[],suppliers:[],mc:{list:list.map(c=>({id:c.id,name:(data[c.id].settings.company)||c.name||c.id})),data}};
+  return m;
+}
+/* company chunna: M ke shops / products / settings usi company ke ho jate hain */
+function useCo(id){if(!M||!M.mc)return false;const d=M.mc.data[id];if(!d)return false;M.cur=id;M.settings=d.settings;M.shops=d.shops;M.products=d.products;M.suppliers=d.suppliers;return true}
+const coList=u=>M&&M.mc?M.mc.list.filter(c=>!(u&&u.companies&&u.companies.length)||u.companies.includes(c.id)):[];
+const sameCo=e=>!M||!M.mc||(e.co||'main')===M.cur;
+/* phone mein save karte waqt company ka data do baar na rakho (useCo wapas bhar deta hai) */
+const masterForSave=()=>M&&M.mc?{...M,shops:[],products:[],suppliers:[],settings:M.settings}:M;
+function restoreMaster(){if(M&&M.mc){if(!useCo(M.cur)&&M.mc.list.length)useCo(M.mc.list[0].id)}}
 async function refreshMaster(onStep){
   const {bk,db}=await fetchLatestBackup(onStep);
-  const m=extractMaster(db,bk);
+  const prevCo=M&&M.cur;
+  const m=buildMaster(db,bk);
   if(!m.users.length)throw new Error('Backup mein koi Booker / Store Manager user nahi mila. Laptop par pehle un ke users banayein.');
-  m.code=FS.code;M=m;await DB.setkv('master',m);return m;
+  m.code=FS.code;M=m;if(M.mc){if(!useCo(prevCo))useCo(M.mc.list[0].id)}await DB.setkv('master',masterForSave());return m;
 }
 
 /* ---------- derived numbers (backup snapshot + this phone's own entries made after that backup) ---------- */
 let OUT=[];     // outbox entries (orders, recoveries, store entries)
 let DAYS=[];    // booker day-end locks
 const afterBk=e=>e.createdAtMs>(M&&M.bk?M.bk.createdAtMs:0);
+/* customer group rate (laptop jaisa): shop ke group ka rate, warna Trade rate */
+function rateFor(p,sh){const g=sh&&sh.groupId&&((M.settings.groups||[]).find(x=>x.id===sh.groupId));if(!g)return N(p.tradePc);const sp=p.gp&&N(p.gp[g.id]);if(sp>0)return sp;return r2((g.base==='retail'?N(p.retailPc):N(p.tradePc))*(1+N(g.adj)/100))}
 function stockOf(pid){
   const p=M.products.find(x=>x.id===pid);let s=p?p.stock:0;
-  for(const e of OUT){if(!afterBk(e))continue;const d=e.payload;
+  for(const e of OUT){if(!afterBk(e)||!sameCo(e))continue;const d=e.payload;
     if(e.kind==='order')d.items.forEach(it=>{if(it.productId===pid)s-=N(it.pcs)});
     else if(e.kind==='purchase')d.items.forEach(it=>{if(it.productId===pid)s+=N(it.pcs)});
     else if(e.kind==='return'){if(d.productId===pid&&d.toStock)s+=N(d.pcs)}
@@ -153,7 +172,7 @@ function stockOf(pid){
 }
 function shopDue(sid){
   const sh=M.shops.find(x=>x.id===sid);let d=sh?sh.due:0;
-  for(const e of OUT){if(!afterBk(e))continue;
+  for(const e of OUT){if(!afterBk(e)||!sameCo(e))continue;
     if(e.kind==='order'&&e.payload.shopId===sid&&e.payload.payType==='credit')d+=N(e.payload.net);
     else if(e.kind==='recovery'&&e.payload.shopId===sid)d-=N(e.payload.amount)+N(e.payload.adjust);
     else if(e.kind==='return'&&e.payload.shopId===sid&&e.payload.settle==='credit')d-=N(e.payload.amount);
@@ -168,7 +187,7 @@ async function loadLocal(){
   DAYS=await DB.all('dayends').catch(()=>[]);
 }
 async function addEntry(e){
-  e.createdAtMs=Date.now();e.status='pending';OUT.push(e);
+  e.createdAtMs=Date.now();e.status='pending';if(M&&M.mc)e.co=M.cur;OUT.push(e);
   try{await DB.put('outbox',e)}catch(err){OUT.pop();throw new Error('Phone ki storage mein save nahi hua: '+err.message)}
   return e;
 }
@@ -177,12 +196,12 @@ const pendingN=()=>OUT.filter(e=>e.status==='pending').length;
 async function uploadEntry(e,sig){
   if(e.kind==='order'){
     const p=e.payload;
-    await FS.req(FS.root()+'/orders/'+encodeURIComponent(e.id),{method:'PATCH',body:FS.doc({uuid:e.id,bookerId:p.bookerId,bookerName:p.bookerName,date:p.date,no:p.no,shopId:p.shopId||'',shopName:p.shopName,route:p.route||'',payType:p.payType,net:N(p.net),itemCount:p.items.length,status:'synced',createdAtMs:e.createdAtMs,updatedAtMs:e.createdAtMs,syncedAtMs:Date.now(),payload:JSON.stringify(p),src:'mobile'})},sig);
+    await FS.req(FS.root()+'/orders/'+encodeURIComponent(e.id),{method:'PATCH',body:FS.doc({uuid:e.id,co:e.co||'',bookerId:p.bookerId,bookerName:p.bookerName,date:p.date,no:p.no,shopId:p.shopId||'',shopName:p.shopName,route:p.route||'',payType:p.payType,net:N(p.net),itemCount:p.items.length,status:'synced',createdAtMs:e.createdAtMs,updatedAtMs:e.createdAtMs,syncedAtMs:Date.now(),payload:JSON.stringify(p),src:'mobile'})},sig);
     return;
   }
   /* other entries: create-only so a retry can never duplicate or overwrite */
   try{
-    await FS.req(FS.root()+'/inbox/'+encodeURIComponent(e.id)+'?currentDocument.exists=false',{method:'PATCH',body:FS.doc({id:e.id,kind:e.kind,byId:e.byId,byName:e.byName,role:e.role,date:e.date,createdAtMs:e.createdAtMs,summary:e.summary||'',amount:N(e.amount),payload:JSON.stringify(e.payload),src:'mobile'})},sig);
+    await FS.req(FS.root()+'/inbox/'+encodeURIComponent(e.id)+'?currentDocument.exists=false',{method:'PATCH',body:FS.doc({id:e.id,co:e.co||'',kind:e.kind,byId:e.byId,byName:e.byName,role:e.role,date:e.date,createdAtMs:e.createdAtMs,summary:e.summary||'',amount:N(e.amount),payload:JSON.stringify(e.payload),src:'mobile'})},sig);
   }catch(err){if(err.http===409)return;throw err}
 }
 async function putDayEnd(d,sig){
