@@ -79,7 +79,6 @@ Har company ke liye: bara PROFIT / LOSS nishan, pichle mahine se sale aur net pr
 ## Round 3
 - **Quotation & drafts** (Sales): quotation / draft banayein, print, "Invoice banayein" se items POS mein; invoice save hote hi quotation "Converted".
 - **Stock transfer (company se company)** (Purchase & stock; sirf multi-company): maal ek company se doosri mein (cost par), history dono mein.
-- **Executive pulse** (Main): 0-100 health score (munafa, sale raftaar, udhaar/recovery, stock, kharche, daily kaam) har company ka.
 - **Tax report** (Reports): sales tax mahine-wise aur invoice-wise, ek ya sab companies.
 - **Field app (Android)**: ab multi-company backup samajhti hai: company chunne ka dropdown, har entry company ke tag ke saath sync hoti hai, customer-group rate bhi.
 
