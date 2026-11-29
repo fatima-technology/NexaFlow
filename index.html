@@ -543,6 +543,15 @@ html.desk .top button,html.desk .top .chip,html.desk .top input,html.desk .top s
 #coSel[hidden]{display:none!important}
 html.desk #login .login-mode,html.desk .login-mode{right:150px!important}
 html.desk .lamp-dots{right:150px}
+/* Desktop (.exe) bina frame: minimize / maximize / close buttons app ke andar, theme ke rang mein (--wc = header ke hisaab se saaf rang) */
+html.frameless #login{-webkit-app-region:drag}
+html.frameless #login input,html.frameless #login button,html.frameless #login a,html.frameless #login select,html.frameless #login label{-webkit-app-region:no-drag}
+#winCtl{position:fixed;top:0;right:0;height:var(--top-h,56px);display:none;z-index:99999;-webkit-app-region:no-drag}
+html.frameless #winCtl{display:flex}
+#winCtl button{width:46px;height:100%;min-height:0;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:var(--wc,var(--ink));display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:none;transform:none}
+#winCtl button:hover{background:color-mix(in srgb,var(--wc,var(--ink)) 14%,transparent)}
+#winCtl button.x:hover{background:#e81123;color:#fff}
+#winCtl svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.1}
 .theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .theme-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:8px;cursor:pointer;transition:border-color .15s,transform .15s}
 .theme-card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
@@ -1439,13 +1448,20 @@ async function newDeviceLogin(u0,p0){
      const prev=FS.code;
      try{
        m('Cloud se check ho raha hai… (thora waqt lag sakta hai)');
-       const r=await cloudRestore(V('ndC'));
-       const pool=r.d&&r.d.meta&&r.d.meta.mcBundle&&r.d.mc?(r.d.mc.users||[]):((r.d&&r.d.users)||[]);
-       const user=pool.find(x=>String(x.username||'').trim().toLowerCase()===un);
-       if(!user||user.role==='developer'||user.active===false||NO_LOGIN.includes(user.role)||!verifyPass(un,pw,user.pass)){
+       const poolOf=d=>d&&d.meta&&d.meta.mcBundle&&d.mc?(d.mc.users||[]):((d&&d.users)||[]);
+       const okUser=x=>x&&x.role!=='developer'&&x.active!==false&&!NO_LOGIN.includes(x.role)&&verifyPass(un,pw,x.pass);
+       const findU=d=>poolOf(d).find(x=>String(x.username||'').trim().toLowerCase()===un);
+       const r=await cloudRestore(V('ndC'),d=>okUser(findU(d)));
+       const pool=poolOf(r.d);
+       const user=findU(r.d);
+       if(!okUser(user)){
          await FS.setCode(prev||'');
          if(++ND_FAILS>=5){ND_FAILS=0;ND_LOCK=Date.now()+60000}
-         return m('Username ya password ghalat hai (ya is code par ye user nahi).','err')}
+         const bd=fmtDate(r.b.date),names=pool.filter(x=>x.role!=='developer'&&!NO_LOGIN.includes(x.role)).map(x=>x.username).join(', ');
+         if(!user)return m('Is client code ke aakhri cloud backup ('+bd+') mein username "'+un+'" nahi hai. Backup mein users: '+(names||'koi nahi')+'. Agar user naya banaya hai to laptop par Day End karein, phir dobara try karein.','err');
+         if(user.role==='developer'||NO_LOGIN.includes(user.role))return m('Is user ko login ki ijazat nahi.','err');
+         if(user.active===false)return m('Ye user band (inactive) hai. Admin se poochhein.','err');
+         return m('Password ghalat hai, ya password aakhri Day End ('+bd+') ke baad badla hai. Laptop par Day End karke dobara try karein.','err')}
        ND_FAILS=0;
        await setupRestore(r.d,'cloud backup '+fmtDate(r.b.date));
        const nu=(CO.on?CO.users:DB.users).find(x=>x.id===user.id);
@@ -1462,20 +1478,27 @@ async function setupRestore(d,src){
   if(d.meta.mcBundle&&d.mc&&d.dbs){await CO.restoreBundle(d);ME=null;save(true);closeModal();applyBranding();toast('Data restore ho gaya ('+src+', saari companies). Ab purane username / password se login karein.');return}
   DB=normalize(d);DB.meta.updated=Date.now();ME=null;save(true);closeModal();applyBranding();
   toast('Data restore ho gaya ('+src+'). Ab purane username / password se login karein.')}
-async function cloudRestore(code){
+async function cloudRestore(code,check){
   await Orders.init();const c=FS.cleanCode(code);
   if(c.length<6)throw new Error('Pehle sahi client code daalein.');
   if(!FS.hasCfg)throw new Error('Firebase config nahi mila.');
   const prev=FS.code;FS.code=c;let d,b;
   try{
-    const r=await withTimeout(OSYNC.TIMEOUT,sg=>FS.req(FS.root()+':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'backups'}],limit:100}})},sg));
+    const r=await withTimeout(OSYNC.TIMEOUT,sg=>FS.req(FS.root()+':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'backups'}],orderBy:[{field:{fieldPath:'createdAtMs'},direction:'DESCENDING'}],limit:100}})},sg));
     const rows=(r||[]).filter(x=>x.document).map(x=>({...FS.un(x.document),path:x.document.name.split('/documents')[1]})).sort((a,e)=>N(e.createdAtMs)-N(a.createdAtMs));
     if(!rows.length)throw new Error('Is code par abhi koi cloud backup nahi hai. Backup tab banta hai jab purane laptop par Day End hota hai.');
-    b=rows[0];
-    const pr=await withTimeout(CloudBackup.TIMEOUT,sg=>FS.req(b.path+'/parts?pageSize=300',{method:'GET'},sg));
-    const parts=(pr.documents||[]).map(x=>FS.un(x)).sort((a,e)=>a.n-e.n);
-    if(parts.length!==N(b.parts))throw new Error('Backup ke hisse poore nahi mile. Dobara koshish karein.');
-    d=JSON.parse(await CloudBackup.gunzip(b.enc,parts.map(x=>x.data).join('')));
+    /* newest backup pehle; check() diya ho to aakhri 5 backups mein se pehla jo check pass kare (purani/adhoori backup se bachao) */
+    const tryN=check?Math.min(5,rows.length):1;
+    for(let i=0;i<tryN;i++){
+      const bi=rows[i];
+      const pr=await withTimeout(CloudBackup.TIMEOUT,sg=>FS.req(bi.path+'/parts?pageSize=300',{method:'GET'},sg));
+      const parts=(pr.documents||[]).map(x=>FS.un(x)).sort((a,e)=>a.n-e.n);
+      if(parts.length!==N(bi.parts)){if(i===0&&tryN===1)throw new Error('Backup ke hisse poore nahi mile. Dobara koshish karein.');continue}
+      let di;try{di=JSON.parse(await CloudBackup.gunzip(bi.enc,parts.map(x=>x.data).join('')))}catch(er){continue}
+      if(!d){d=di;b=bi}
+      if(!check||check(di)){d=di;b=bi;break}
+    }
+    if(!d)throw new Error('Backup ke hisse poore nahi mile. Dobara koshish karein.');
   }catch(e){FS.code=prev;throw e}
   await FS.setCode(c);return{d,b}
 }
@@ -2082,7 +2105,7 @@ function buildNav(){
   Object.keys(groups).forEach(g=>{if(!(g in NAV_GROUPS_OPEN))NAV_GROUPS_OPEN[g]=g===activeGroup;});
   // Keep the active screen's group open after navigation; other groups remain user-toggleable.
   if(activeGroup)NAV_GROUPS_OPEN[activeGroup]=true;
-  $('#nav').innerHTML=Object.entries(groups).map(([g,ms])=>{const open=!!NAV_GROUPS_OPEN[g];return `<div class="nav-group${open?'':' closed'}" data-nav-group="${esc(g)}"><span><button type="button" class="nav-group-toggle" data-toggle-group="${esc(g)}" aria-expanded="${open}"><span>${esc(g)}</span><span class="nav-chevron">▾</span></button></span><div class="nav-items">${ms.map(m=>m.id==='reports'?Object.entries(REPORTS).map(([k,r])=>`<button class="nav-item${CUR==='reports'&&RP_CUR===k?' on':''}" data-go="reports" data-rp-go="${k}"><i>${m.icon}</i>${esc(r.t)}</button>`).join(''):`<button class="nav-item${m.id===CUR?' on':''}" data-go="${m.id}"><i>${m.icon}</i>${esc(m.label)}</button>`).join('')}</div></div>`}).join('');
+  $('#nav').innerHTML=Object.entries(groups).sort((x,y)=>(x[0]==='Reports'?1:0)-(y[0]==='Reports'?1:0)).sort((x,y)=>(x[0]==='System')-(y[0]==='System')).map(([g,ms])=>{const open=!!NAV_GROUPS_OPEN[g];return `<div class="nav-group${open?'':' closed'}" data-nav-group="${esc(g)}"><span><button type="button" class="nav-group-toggle" data-toggle-group="${esc(g)}" aria-expanded="${open}"><span>${esc(g)}</span><span class="nav-chevron">▾</span></button></span><div class="nav-items">${ms.map(m=>m.id==='reports'?Object.entries(REPORTS).map(([k,r])=>`<button class="nav-item${CUR==='reports'&&RP_CUR===k?' on':''}" data-go="reports" data-rp-go="${k}"><i>${m.icon}</i>${esc(r.t)}</button>`).join(''):`<button class="nav-item${m.id===CUR?' on':''}" data-go="${m.id}"><i>${m.icon}</i>${esc(m.label)}</button>`).join('')}</div></div>`}).join('');
   const prefs={booker:['dashboard','pos','orderSync','recovery'],supplyman:['dashboard','collection','help'],kpo:['dashboard','pos','invoices','collection']}[ME.role]||['dashboard','pos','invoices','reports'];
   const bn=prefs.filter(canSee).slice(0,4).map(id=>MODULES.find(m=>m.id===id));
   $('#bottomNav').style.gridTemplateColumns=`repeat(${bn.length+1},1fr)`;
@@ -2133,10 +2156,24 @@ function syncTitleBar(){
     for(const id of ['modalBg','welcome']){const ov=document.getElementById(id);if(ov&&ov.classList.contains('on')){const cs=getComputedStyle(ov),q=parse(cs.backgroundColor);if(q&&q[3]>0)col=col.map((v,k)=>v*(1-q[3])+q[k]*q[3])}}
     const [r,g,bl]=col.map(v=>Math.max(0,Math.min(255,Math.round(v))));
     const hex='#'+[r,g,bl].map(x=>x.toString(16).padStart(2,'0')).join('');
-    nexaDesktop.setTitleBar(hex,(r*299+g*587+bl*114)/1000<140?'#ffffff':'#222222');
+    const ink=(r*299+g*587+bl*114)/1000<140?'#ffffff':'#222222';
+    document.documentElement.style.setProperty('--wc',ink);
+    nexaDesktop.setTitleBar(hex,ink);
   }catch(e){}
 }
+/* Desktop (.exe): apne minimize / maximize / close buttons (frame nahi hai) */
+function initWinCtl(){
+  if(!(window.nexaDesktop&&nexaDesktop.winCtl)||document.getElementById('winCtl'))return;
+  const d=document.createElement('div');d.id='winCtl';
+  d.innerHTML='<button type="button" data-w="min" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button><button type="button" data-w="max" aria-label="Maximize"><svg viewBox="0 0 12 12" id="wcMax"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button><button type="button" data-w="close" class="x" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg></button>';
+  document.body.appendChild(d);
+  d.addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(b)nexaDesktop.winCtl(b.dataset.w==='close'?'close':b.dataset.w)});
+  const ic=m=>{const s=document.getElementById('wcMax');if(s)s.innerHTML=m?'<rect x="1.5" y="3.5" width="7" height="7"/><path d="M3.5 3.5v-2h7v7h-2"/>':'<rect x="1.5" y="1.5" width="9" height="9"/>'};
+  if(nexaDesktop.onWinState)nexaDesktop.onWinState(ic);
+  syncTitleBarSoon();
+}
 function syncTitleBarSoon(){[60,350,900,1800].forEach(t=>setTimeout(syncTitleBar,t))}
+if(document.body)initWinCtl();else document.addEventListener('DOMContentLoaded',initWinCtl);
 function startApp(){
   try{const vc=document.getElementById('verChip');if(vc&&window.nexaDesktop&&nexaDesktop.version){vc.textContent='NexaFlow v'+nexaDesktop.version;vc.hidden=false;vc.style.cursor='pointer';vc.title='Click: nayi version abhi check karein';vc.onclick=async()=>{toast('Nayi version check ho rahi hai…');await Upd.checkLatest(true);const t=Upd.available();if(!Upd._ok&&!t)return toast('Nayi version check nahi ho saki — internet check karein aur dobara click karein.',true);toast(t?'Nayi version v'+t+' available hai — upar ⬆ icon dabayein.':'Aap latest version (v'+nexaDesktop.version+') par hain.',false)}}}catch(e){}
   const rb=document.getElementById('reloadBtn');if(rb&&window.nexaDesktop){rb.hidden=false;rb.onclick=()=>{try{nexaDesktop.reload?nexaDesktop.reload():location.reload()}catch(e){location.reload()}}}

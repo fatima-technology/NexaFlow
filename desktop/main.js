@@ -28,8 +28,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1366, height: 820, minWidth: 1000, minHeight: 640,
     title: 'NexaFlow', autoHideMenuBar: true,
-    // Header hi title bar: Windows ke minimize/maximize/close buttons upar overlay hote hain, Refresh button unke saath
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#ffffff', symbolColor: '#222222', height: 56 },
+    // Bina frame: Windows ke apne title bar / buttons nahi. Header hi title bar hai aur minimize / maximize / close buttons app ke andar
+    // (theme ke rang mein) bante hain. Pehle wale overlay ka rang theme ke saath nahi badalta tha, isliye safed dabba nazar aata tha.
+    frame: false,
     icon: path.join(__dirname, 'app', 'icons', 'icon-512.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
@@ -39,6 +40,9 @@ function createWindow() {
     if (input.type !== 'keyDown') return;
     if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) { e.preventDefault(); win.webContents.reload(); }
   });
+  const sendState = () => { if (win && !win.isDestroyed()) win.webContents.send('nexa-win-state', win.isMaximized()); };
+  win.on('maximize', sendState); win.on('unmaximize', sendState); win.on('enter-full-screen', sendState); win.on('leave-full-screen', sendState);
+  win.webContents.on('did-finish-load', sendState);
   win.maximize();
   win.loadURL(APP_URL);
   // Pehli baar net na ho (cache abhi bana nahi) to saaf paigham, data alag jagah nahi banta
@@ -92,8 +96,12 @@ ipcMain.on('nexa-update', (e, version) => {
 });
 
 ipcMain.on('nexa-reload', () => { if (win) win.webContents.reload(); });
-ipcMain.on('nexa-titlebar', (e, color, symbolColor) => {
-  try { if (win && win.setTitleBarOverlay && /^#[0-9a-f]{6}$/i.test(color) && /^#[0-9a-f]{6}$/i.test(symbolColor)) win.setTitleBarOverlay({ color, symbolColor, height: 56 }); } catch (err) { /* purani Electron mein nahi */ }
+ipcMain.on('nexa-titlebar', () => { /* ab frame nahi hai: buttons page ke andar hain */ });
+ipcMain.on('nexa-win', (e, action) => {
+  if (!win || win.isDestroyed()) return;
+  if (action === 'min') win.minimize();
+  else if (action === 'max') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+  else if (action === 'close') win.close();
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
