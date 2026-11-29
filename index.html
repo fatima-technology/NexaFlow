@@ -4014,8 +4014,13 @@ function msGraph(mo){const W=420,H=150,pl=8,base=108,top=14;const mx=Math.max(1,
 VIEWS.masterSheet=el=>{
   if(!CO.on){el.innerHTML='<div class="card"><h3>Master sheet</h3><p class="note">Multi-company is client par on nahi hai.</p></div>';return}
   const m0=today().slice(0,8)+'01';
-  reportBlock(el,{title:'Master sheet — sab companies',printType:'report',
-    filters:F('From',inp('msF',MS.f||m0,'date'))+F('To',inp('msT',MS.t||today(),'date')),
+  const PRESETS=[['today','Aaj (Today)'],['yesterday','Kal (Yesterday)'],['last7','Pichle 7 din'],['month','Is mahine'],['lastmonth','Pichla mahina'],['year','Is saal'],['lastyear','Pichla saal'],['custom','Custom (apni tareekh)']];
+  const range=k=>{const t=today(),y=t.slice(0,4);const ye=addDays(t,-1);
+    return k==='today'?[t,t]:k==='yesterday'?[ye,ye]:k==='last7'?[addDays(t,-6),t]:k==='month'?[t.slice(0,8)+'01',t]:
+      k==='lastmonth'?[msShift(t.slice(0,8)+'01',-1),addDays(t.slice(0,8)+'01',-1)]:k==='year'?[y+'-01-01',t]:k==='lastyear'?[(y-1)+'-01-01',(y-1)+'-12-31']:null};
+  if(!MS.p)MS.p=MS.f?'custom':'month';
+  const ms=reportBlock(el,{title:'Master sheet — sab companies',printType:'report',
+    filters:F('Muddat (date filter)',sel('msP',PRESETS.map(([v,t])=>({v,t})),MS.p))+`<div class="f" id="msCust" style="display:none"><label>Custom: From / To</label><div class="row"><input id="msF" type="date" value="${esc(MS.f||m0)}"><input id="msT" type="date" value="${esc(MS.t||today())}"></div></div>`,
     build:()=>{
       const f=V('msF'),t=V('msT');MS.f=f;MS.t=t;
       const rows=CO.list.map(c=>CO.withCo(c.id,()=>{const p=pnl(f,t);
@@ -4045,6 +4050,10 @@ VIEWS.masterSheet=el=>{
       const html=`<h4 class="mt">Har company: Profit / Loss, pichle mahine se muqabla, mahine-ba-mahine graph, recovery, top brands aur shops</h4>${score}<h4 class="mt">Sales ka hissa (%)</h4>${share}<h4 class="mt">Graph (company-wise)</h4>`+rows.map(r=>`<div style="border:1px solid #8883;border-radius:10px;padding:8px 12px;margin:8px 0"><b>${esc(r.name)}</b>${bar('Sales',r.sales,'#3949ab')}${bar('Investment',r.cogs,'#e0a030')}${bar('Net profit',r.net,'#1e7a56')}</div>`).join('');
       return{cards:[['Total net sales',money(T('sales'))],['Total investment (COGS)',money(T('cogs'))],['Total gross profit',money(T('gp'))],['Total net profit',money(tn)]],html,cols,rows:body,foot,sub:fmtDate(f)+' se '+fmtDate(t)}
     }});
+  const apply=()=>{const r=range(V('msP'));MS.p=V('msP');if(r){$('#msF').value=r[0];$('#msT').value=r[1]}$('#msCust').style.display=r?'none':'';ms.run()};
+  $('#msP').onchange=apply;
+  $('#msF').onchange=$('#msT').onchange=()=>{MS.p='custom';ms.run()};
+  if(MS.p!=='custom')apply();else{$('#msCust').style.display=''}
 };
 
 VIEWS.users=el=>{
