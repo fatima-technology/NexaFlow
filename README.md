@@ -73,6 +73,9 @@ Rules band date par orders ka create/update rokte hain aur `dayEnds` ko create-o
 - History: View, Edit, Void (wajah ke saath, hisab wapas), Delete (admin), JPG, Share. Edit/void sirf admin; sab Activity log mein purani/nayi value ke saath.
 - Recovery reports menu: Daily, Date-wise, Monthly, Customer-wise, Cash, Bank, User-wise.
 
+## Round 2: Master sheet mein har company ka scorecard
+Har company ke liye: bara PROFIT / LOSS nishan, pichle mahine se sale aur net profit ka % muqabla, pichle 6 mahine ka graph (sale + net), recovery aur baqaya udhaar, top 5 brands aur top 5 shops.
+
 ## Naye device par login (developer ke baghair)
 - Naye laptop par .exe kholne par (ya pehla login try karne par) window aati hai: **Client code + username + password**. App cloud ke aakhri Day End backup se password ka *hash* check karti hai (plain password kahin save nahi hota). Theek ho to data aur users khud wapas aate hain aur login ho jata hai. Developer / admin password nahi poochha jata.
 - Admin apna Client code **Backup & day end** screen par dekh sakta hai. Client ko bas code + username + password dena hai.
