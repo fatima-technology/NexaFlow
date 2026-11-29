@@ -1448,13 +1448,20 @@ async function newDeviceLogin(u0,p0){
      const prev=FS.code;
      try{
        m('Cloud se check ho raha hai… (thora waqt lag sakta hai)');
-       const r=await cloudRestore(V('ndC'));
-       const pool=r.d&&r.d.meta&&r.d.meta.mcBundle&&r.d.mc?(r.d.mc.users||[]):((r.d&&r.d.users)||[]);
-       const user=pool.find(x=>String(x.username||'').trim().toLowerCase()===un);
-       if(!user||user.role==='developer'||user.active===false||NO_LOGIN.includes(user.role)||!verifyPass(un,pw,user.pass)){
+       const poolOf=d=>d&&d.meta&&d.meta.mcBundle&&d.mc?(d.mc.users||[]):((d&&d.users)||[]);
+       const okUser=x=>x&&x.role!=='developer'&&x.active!==false&&!NO_LOGIN.includes(x.role)&&verifyPass(un,pw,x.pass);
+       const findU=d=>poolOf(d).find(x=>String(x.username||'').trim().toLowerCase()===un);
+       const r=await cloudRestore(V('ndC'),d=>okUser(findU(d)));
+       const pool=poolOf(r.d);
+       const user=findU(r.d);
+       if(!okUser(user)){
          await FS.setCode(prev||'');
          if(++ND_FAILS>=5){ND_FAILS=0;ND_LOCK=Date.now()+60000}
-         return m('Username ya password ghalat hai (ya is code par ye user nahi).','err')}
+         const bd=fmtDate(r.b.date),names=pool.filter(x=>x.role!=='developer'&&!NO_LOGIN.includes(x.role)).map(x=>x.username).join(', ');
+         if(!user)return m('Is client code ke aakhri cloud backup ('+bd+') mein username "'+un+'" nahi hai. Backup mein users: '+(names||'koi nahi')+'. Agar user naya banaya hai to laptop par Day End karein, phir dobara try karein.','err');
+         if(user.role==='developer'||NO_LOGIN.includes(user.role))return m('Is user ko login ki ijazat nahi.','err');
+         if(user.active===false)return m('Ye user band (inactive) hai. Admin se poochhein.','err');
+         return m('Password ghalat hai, ya password aakhri Day End ('+bd+') ke baad badla hai. Laptop par Day End karke dobara try karein.','err')}
        ND_FAILS=0;
        await setupRestore(r.d,'cloud backup '+fmtDate(r.b.date));
        const nu=(CO.on?CO.users:DB.users).find(x=>x.id===user.id);
@@ -1471,20 +1478,27 @@ async function setupRestore(d,src){
   if(d.meta.mcBundle&&d.mc&&d.dbs){await CO.restoreBundle(d);ME=null;save(true);closeModal();applyBranding();toast('Data restore ho gaya ('+src+', saari companies). Ab purane username / password se login karein.');return}
   DB=normalize(d);DB.meta.updated=Date.now();ME=null;save(true);closeModal();applyBranding();
   toast('Data restore ho gaya ('+src+'). Ab purane username / password se login karein.')}
-async function cloudRestore(code){
+async function cloudRestore(code,check){
   await Orders.init();const c=FS.cleanCode(code);
   if(c.length<6)throw new Error('Pehle sahi client code daalein.');
   if(!FS.hasCfg)throw new Error('Firebase config nahi mila.');
   const prev=FS.code;FS.code=c;let d,b;
   try{
-    const r=await withTimeout(OSYNC.TIMEOUT,sg=>FS.req(FS.root()+':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'backups'}],limit:100}})},sg));
+    const r=await withTimeout(OSYNC.TIMEOUT,sg=>FS.req(FS.root()+':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'backups'}],orderBy:[{field:{fieldPath:'createdAtMs'},direction:'DESCENDING'}],limit:100}})},sg));
     const rows=(r||[]).filter(x=>x.document).map(x=>({...FS.un(x.document),path:x.document.name.split('/documents')[1]})).sort((a,e)=>N(e.createdAtMs)-N(a.createdAtMs));
     if(!rows.length)throw new Error('Is code par abhi koi cloud backup nahi hai. Backup tab banta hai jab purane laptop par Day End hota hai.');
-    b=rows[0];
-    const pr=await withTimeout(CloudBackup.TIMEOUT,sg=>FS.req(b.path+'/parts?pageSize=300',{method:'GET'},sg));
-    const parts=(pr.documents||[]).map(x=>FS.un(x)).sort((a,e)=>a.n-e.n);
-    if(parts.length!==N(b.parts))throw new Error('Backup ke hisse poore nahi mile. Dobara koshish karein.');
-    d=JSON.parse(await CloudBackup.gunzip(b.enc,parts.map(x=>x.data).join('')));
+    /* newest backup pehle; check() diya ho to aakhri 5 backups mein se pehla jo check pass kare (purani/adhoori backup se bachao) */
+    const tryN=check?Math.min(5,rows.length):1;
+    for(let i=0;i<tryN;i++){
+      const bi=rows[i];
+      const pr=await withTimeout(CloudBackup.TIMEOUT,sg=>FS.req(bi.path+'/parts?pageSize=300',{method:'GET'},sg));
+      const parts=(pr.documents||[]).map(x=>FS.un(x)).sort((a,e)=>a.n-e.n);
+      if(parts.length!==N(bi.parts)){if(i===0&&tryN===1)throw new Error('Backup ke hisse poore nahi mile. Dobara koshish karein.');continue}
+      let di;try{di=JSON.parse(await CloudBackup.gunzip(bi.enc,parts.map(x=>x.data).join('')))}catch(er){continue}
+      if(!d){d=di;b=bi}
+      if(!check||check(di)){d=di;b=bi;break}
+    }
+    if(!d)throw new Error('Backup ke hisse poore nahi mile. Dobara koshish karein.');
   }catch(e){FS.code=prev;throw e}
   await FS.setCode(c);return{d,b}
 }
@@ -2091,7 +2105,7 @@ function buildNav(){
   Object.keys(groups).forEach(g=>{if(!(g in NAV_GROUPS_OPEN))NAV_GROUPS_OPEN[g]=g===activeGroup;});
   // Keep the active screen's group open after navigation; other groups remain user-toggleable.
   if(activeGroup)NAV_GROUPS_OPEN[activeGroup]=true;
-  $('#nav').innerHTML=Object.entries(groups).map(([g,ms])=>{const open=!!NAV_GROUPS_OPEN[g];return `<div class="nav-group${open?'':' closed'}" data-nav-group="${esc(g)}"><span><button type="button" class="nav-group-toggle" data-toggle-group="${esc(g)}" aria-expanded="${open}"><span>${esc(g)}</span><span class="nav-chevron">▾</span></button></span><div class="nav-items">${ms.map(m=>m.id==='reports'?Object.entries(REPORTS).map(([k,r])=>`<button class="nav-item${CUR==='reports'&&RP_CUR===k?' on':''}" data-go="reports" data-rp-go="${k}"><i>${m.icon}</i>${esc(r.t)}</button>`).join(''):`<button class="nav-item${m.id===CUR?' on':''}" data-go="${m.id}"><i>${m.icon}</i>${esc(m.label)}</button>`).join('')}</div></div>`}).join('');
+  $('#nav').innerHTML=Object.entries(groups).sort((x,y)=>(x[0]==='Reports'?1:0)-(y[0]==='Reports'?1:0)).sort((x,y)=>(x[0]==='System')-(y[0]==='System')).map(([g,ms])=>{const open=!!NAV_GROUPS_OPEN[g];return `<div class="nav-group${open?'':' closed'}" data-nav-group="${esc(g)}"><span><button type="button" class="nav-group-toggle" data-toggle-group="${esc(g)}" aria-expanded="${open}"><span>${esc(g)}</span><span class="nav-chevron">▾</span></button></span><div class="nav-items">${ms.map(m=>m.id==='reports'?Object.entries(REPORTS).map(([k,r])=>`<button class="nav-item${CUR==='reports'&&RP_CUR===k?' on':''}" data-go="reports" data-rp-go="${k}"><i>${m.icon}</i>${esc(r.t)}</button>`).join(''):`<button class="nav-item${m.id===CUR?' on':''}" data-go="${m.id}"><i>${m.icon}</i>${esc(m.label)}</button>`).join('')}</div></div>`}).join('');
   const prefs={booker:['dashboard','pos','orderSync','recovery'],supplyman:['dashboard','collection','help'],kpo:['dashboard','pos','invoices','collection']}[ME.role]||['dashboard','pos','invoices','reports'];
   const bn=prefs.filter(canSee).slice(0,4).map(id=>MODULES.find(m=>m.id===id));
   $('#bottomNav').style.gridTemplateColumns=`repeat(${bn.length+1},1fr)`;
