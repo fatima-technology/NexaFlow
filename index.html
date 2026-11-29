@@ -1579,9 +1579,9 @@ function modal(title,html,buttons){
   $('.modal').classList.remove('wide');
   $('#mTitle').textContent=title;$('#mBody').innerHTML=html;const f=$('#mFoot');f.innerHTML='';
   (buttons||[]).concat([{t:'Close',fn:closeModal}]).forEach(b=>{const el=document.createElement('button');el.className='btn'+(b.pri?' pri':'')+(b.bad?' bad':'');el.textContent=b.t;el.onclick=b.fn;f.appendChild(el)});
-  $('#modalBg').classList.add('on');
+  $('#modalBg').classList.add('on');if(window.syncTitleBarSoon)syncTitleBarSoon();
 }
-function closeModal(){$('#modalBg').classList.remove('on')}
+function closeModal(){$('#modalBg').classList.remove('on');if(window.syncTitleBarSoon)syncTitleBarSoon()}
 function confirmBox(msg,fn){modal('Please confirm',`<p>${esc(msg)}</p>`,[{t:'Yes, proceed',bad:1,fn:()=>{closeModal();fn()}}])}
 const opt=(list,val,ph)=>(ph!==undefined?`<option value="">${esc(ph)}</option>`:'')+list.map(o=>{const v=typeof o==='object'?o.v:o,t=typeof o==='object'?o.t:o;return`<option value="${esc(v)}"${String(v)===String(val??'')?' selected':''}>${esc(t)}</option>`}).join('');
 const F=(label,input,cls)=>`<div class="f ${cls||''}"><label>${label}</label>${input}</div>`;
@@ -2123,6 +2123,8 @@ function syncTitleBar(){
     const night=document.body.classList.contains('mode-night');
     let col=night?[17,19,26]:[255,255,255];
     for(let i=layers.length-1;i>=0;i--){const q=parse(layers[i]);if(!q||q[3]<=0)continue;col=col.map((v,k)=>v*(1-q[3])+q[k]*q[3])}
+    /* khuli hui window (modal) ka dhundhla parda bhi title bar ke peeche hota hai, us ka rang bhi milao */
+    for(const id of ['modalBg','welcome']){const ov=document.getElementById(id);if(ov&&ov.classList.contains('on')){const cs=getComputedStyle(ov),q=parse(cs.backgroundColor);if(q&&q[3]>0)col=col.map((v,k)=>v*(1-q[3])+q[k]*q[3])}}
     const [r,g,bl]=col.map(v=>Math.max(0,Math.min(255,Math.round(v))));
     const hex='#'+[r,g,bl].map(x=>x.toString(16).padStart(2,'0')).join('');
     nexaDesktop.setTitleBar(hex,(r*299+g*587+bl*114)/1000<140?'#ffffff':'#222222');
