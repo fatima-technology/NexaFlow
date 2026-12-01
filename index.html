@@ -1830,6 +1830,7 @@ function printDoc(type,body,o){
   .doc.pro table.rt th{background:var(--tint2);color:#111;border-color:#9aa3b2;font-size:${fs-1}px;text-transform:uppercase;letter-spacing:.3px}
   .doc.pro table.rt td{border-color:#d3d8e0}.doc.pro table.rt tbody tr:nth-child(even) td{background:var(--tint)}
   .doc.pro table.rt tfoot td{background:var(--tint2);border-top:2px solid var(--ac);font-weight:800;font-size:${fs}px}
+  .doc.pro table.rt tbody tr.sec td{background:var(--tint2)!important;font-weight:800;text-transform:uppercase;letter-spacing:.4px;font-size:${fs-1}px;border-left:4px solid var(--ac)}
   .doc.pro .neg{color:#b42318;font-weight:600}.doc.pro h4{color:var(--ac);border-bottom:1px solid var(--tint2);padding-bottom:2px}
   .doc.pro .sig{margin-top:30px}.doc.pro .pd{display:flex;justify-content:space-between;border-top:1px solid #bbb;padding-top:4px;margin-top:10px;text-align:left}
   .pgn{position:absolute;left:0;width:100%;text-align:center;font-size:${fs-2}px;color:#555}`:'';
@@ -3943,6 +3944,49 @@ const REPORTS={
     const cards=[['Invoices',p.count],['Gross sales',money(p.gross)],['Discount',money(p.disc)],['Net sales',money(p.sales)],['Investment (cost of goods sold)',money(p.cogs)],['Cash sales',money(sum(activeInv().filter(i=>i.date===d),invCash))],['Credit given',money(sum(activeInv().filter(i=>i.date===d),invDue))],['Supply man collection',money(col)],['Market recovery',money(rec)],['Returns',money(p.retVal)],['Expenses',money(p.exp)],['Gross profit',money(p.gp)],['Gross margin',(p.netSales>0?(p.gp/p.netSales*100).toFixed(1):'0.0')+'%'],['Net profit (after expenses)',money(p.net)],['Purchases (stock bought)',money(sum(DB.purchases.filter(x=>x.date===d),x=>N(x.total)))],['Total cash in',money(cashIn)],['Total cash out',money(cashOut)],['Cash + bank balance',money(sum(DB.accounts,a=>accountBalance(a.id,d)))],['Market credit (total)',money(sum(DB.shops,s=>Math.max(0,shopDue(s.id))))]];
     const bk=usersByRole('booker').map(b=>{const iv=activeInv().filter(i=>i.bookerId===b.id&&i.date===d);return[b.name||b.username,iv.length,sum(iv,i=>i.net),sum(iv,invDue),sum(approvedRec().filter(r=>r.collectorId===b.id&&(r.approvedDate||r.date)===d),r=>r.amount)]});
     return{cards,cols:[{t:'Booker'},{t:'Invoices',n:1},{t:'Sales',n:1},{t:'Credit',n:1},{t:'Recovery',n:1}],rows:bk,sub:fmtDate(d)}}},
+  owner:{t:'Owner report (roz ka hisab)',f:()=>{const PR=[['today','Aaj (Today)'],['yesterday','Kal (Yesterday)'],['last7','Pichle 7 din'],['month','Is mahine'],['lastmonth','Pichla mahina'],['year','Is saal'],['custom','Custom (apni tareekh)']];
+      return F('Muddat (date filter)',sel('oP',PR.map(([v,t])=>({v,t})),'today'))+dateRange('o',today(),today())+(CO.on?F('Company',sel('oC',[{v:'all',t:'Sab companies (alag alag + Grand Total)'},...CO.list.map(c=>({v:c.id,t:CO.name?CO.name(c.id):c.id}))],'all')):'')},
+    b:()=>{
+      const f=V('oFrom'),t=V('oTo');
+      const calc=()=>{
+        const p=pnl(f,t),inv=activeInv().filter(i=>inRange(i.date,f,t));
+        const recM=sum(approvedRec().filter(r=>inRange(r.approvedDate||r.date,f,t)),r=>N(r.amount)),col=sum(DB.collections.filter(c=>inRange(c.date,f,t)),c=>N(c.amount));
+        const sup=[...new Set([...DB.purchases.map(x=>x.supplier),...DB.supplierPayments.map(x=>x.supplier)].filter(Boolean))];
+        const bal=ty=>sum(DB.accounts.filter(a=>a.type===ty),a=>accountBalance(a.id,t));
+        const cash=bal('cash'),bank=bal('bank'),wal=bal('wallet'),oth=sum(DB.accounts.filter(a=>!['cash','bank','wallet'].includes(a.type)),a=>accountBalance(a.id,t));
+        return{name:S().companyName||'',
+          count:p.count,gross:p.gross,disc:p.disc,tax:p.tax,ret:p.retVal,net:p.netSales,
+          cashSale:sum(inv,invCash),credit:sum(inv,invDue),recM,col,rec:recM+col,udhaar:r2(sum(DB.shops,sh=>Math.max(0,shopDue(sh.id)))),
+          pur:sum(DB.purchases.filter(x=>inRange(x.date,f,t)),x=>N(x.total)),stock:r2(sum(DB.products,pr=>Math.max(0,stockOf(pr.id))*costPerPc(pr.id))),pay:r2(sum(sup,n=>Math.max(0,supplierDue(n)))),
+          cashB:cash,bankB:bank,walB:wal+oth,totB:cash+bank+wal+oth,
+          cogs:p.cogs,gp:p.gp,exp:p.exp+p.sal,np:p.net}};
+      const ids=CO.on?(V('oC')&&V('oC')!=='all'?[V('oC')]:CO.list.map(c=>c.id)):[null];
+      const cs=ids.map(id=>id===null?calc():{...CO.withCo(id,calc),name:CO.withCo(id,()=>S().companyName||id)});
+      const multi=cs.length>1;
+      const T=k=>sum(cs,c=>c[k]);
+      const pct=(a,b)=>b>0?(a/b*100).toFixed(1)+'%':'—';
+      const SEC='■ ';
+      const M=[[SEC+'SALES (is muddat mein)'],['Invoices','count'],['Gross sales','gross'],['Discount di','disc'],['Sales tax','tax'],['Returns','ret'],['Net sales','net'],
+        [SEC+'RECOVERY AUR UDHAAR'],['Cash sales','cashSale'],['Udhaar di (credit sales)','credit'],['Market recovery','recM'],['Supply man collection','col'],['Kul recovery','rec'],['Market mein udhaar (abhi tak, baqaya)','udhaar'],
+        [SEC+'PURCHASE AUR STOCK'],['Purchase kiya (is muddat mein)','pur'],['Stock ki maaliyat (cost par, abhi)','stock'],['Payables: suppliers / companies ko dena (abhi)','pay'],
+        [SEC+'CASH POSITION (muddat ke aakhri din tak)'],['Cash in hand','cashB'],['Bank','bankB'],['Online / wallet (JazzCash wagaira)','walB'],['Kul cash + bank + online','totB'],
+        [SEC+'PROFIT AUR INVESTMENT'],['Investment (becha hua maal ki cost)','cogs'],['Gross profit','gp'],['Expenses (salary samet)','exp'],['Net profit','np'],['Net margin %','__m']];
+      const val=(k,c)=>k==='__m'?pct(c.np,c.net):c[k];
+      const cols=[{t:'Detail'},...cs.map(c=>({t:c.name||'Company',n:1})),...(multi?[{t:'GRAND TOTAL',n:1}]:[])];
+      const rows=M.map(m=>m.length===1?[m[0],...cs.map(()=>''),...(multi?['']:[])]:[m[0],...cs.map(c=>val(m[1],c)),...(multi?[m[1]==='__m'?pct(T('np'),T('net')):T(m[1])]:[])]);
+      const tot=multi?(k=>T(k)):(k=>cs[0][k]);
+      const cards=[['Net sales',money(tot('net'))],['Kul recovery',money(tot('rec'))],['Market udhaar',money(tot('udhaar'))],['Stock (cost)',money(tot('stock'))],['Payables',money(tot('pay'))],['Cash + bank + online',money(tot('totB'))],['Investment (COGS)',money(tot('cogs'))],['Net profit',money(tot('np'))]];
+      const sub=(f===t?fmtDate(f):fmtDate(f)+' se '+fmtDate(t))+(multi?' • '+cs.length+' companies (alag alag + Grand Total)':'')+(!multi&&CO.on?' • '+esc(cs[0].name):'');
+      const fx=a=>a.map(v=>typeof v==='number'?fmt(v):v);
+      const pb=`<div class="kp">${cards.map(c=>`<div class="kb"><small>${esc(c[0])}</small><b>${prtCell(c[1])}</b></div>`).join('')}</div>`+
+        tableHTMLPrint(cols,rows.map(fx)).replace(/<tr><td class="">■ ([^<]*)<\/td>(?:<td class="n?"><\/td>)+<\/tr>/g,(m0,tx)=>`<tr class="sec"><td colspan="${cols.length}">${tx}</td></tr>`)+
+        `<p class="small" style="margin-top:6px;color:#555">Note: stock, udhaar aur payables "abhi" ki halat dikhate hain; cash / bank / online muddat ke aakhri din tak ka balance hai. Online = wallet type ke payment accounts.</p>`;
+      return{cards,cols,rows,sub,printBody:pb}},
+    a:(out,R)=>{
+      out.querySelectorAll('tbody tr').forEach(tr=>{const c=tr.cells[0];if(c&&c.textContent.startsWith('■ ')){tr.style.cssText='background:var(--soft-2);font-weight:700';}});
+      const P=$('#oP');if(P&&!P._w){P._w=1;P.onchange=()=>{const k=P.value,tt=today(),y=tt.slice(0,4),ye=addDays(tt,-1);
+        const r=k==='today'?[tt,tt]:k==='yesterday'?[ye,ye]:k==='last7'?[addDays(tt,-6),tt]:k==='month'?[tt.slice(0,8)+'01',tt]:k==='lastmonth'?[msShift(tt.slice(0,8)+'01',-1),addDays(tt.slice(0,8)+'01',-1)]:k==='year'?[y+'-01-01',tt]:null;
+        if(r){$('#oFrom').value=r[0];$('#oTo').value=r[1];const b=document.querySelector('[data-r=run]');b&&b.click()}}}}},
   credit:{t:'Market credit',f:()=>F('View',sel('rV',[{v:'shop',t:'Shop wise'},{v:'booker',t:'Booker wise'}],'shop'))+F('Booker',sel('rB',usersByRole('booker').map(u=>({v:u.id,t:u.name||u.username})),'','All bookers'))+F('Route',sel('rR',[...new Set(DB.shops.map(s=>s.route).filter(Boolean))],'','All'))+F('Only shops with credit',sel('rO',[{v:'1',t:'Yes'},{v:'',t:'All shops'}],'1')),b:()=>{
     const bookerName=id=>id?((byId('users',id)||{}).name||(byId('users',id)||{}).username||''):'No booker assigned';
     const base=DB.shops.filter(s=>(!V('rR')||s.route===V('rR'))&&(!V('rB')||s.bookerId===V('rB')));
