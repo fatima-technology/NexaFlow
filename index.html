@@ -564,6 +564,9 @@ html.desk .top button,html.desk .top .chip,html.desk .top input,html.desk .top s
 html.desk #login .login-mode,html.desk .login-mode{right:150px!important}
 html.desk .lamp-dots{right:150px}
 /* Desktop (.exe) bina frame: minimize / maximize / close buttons app ke andar, theme ke rang mein (--wc = header ke hisaab se saaf rang) */
+/* login screen ke rang wale gole / mode button: window buttons (min/max/close) ke neeche, overlap nahi */
+html.frameless .nl-dots,html.frameless .lamp-dots{top:68px!important;right:22px!important}
+html.frameless #login .login-mode,html.frameless .login-mode{top:64px!important;right:16px!important}
 html.frameless #login{-webkit-app-region:drag}
 html.frameless #login input,html.frameless #login button,html.frameless #login a,html.frameless #login select,html.frameless #login label{-webkit-app-region:no-drag}
 #winCtl{position:fixed;top:0;right:0;height:var(--top-h,56px);display:none;z-index:99999;-webkit-app-region:no-drag}
