@@ -1122,7 +1122,7 @@ const PRINT_TYPES={
   dailySummary:{label:'Daily summary',title:'DAILY BUSINESS SUMMARY',paper:'A4'},
   investor:{label:'Investor statement',title:'INVESTOR STATEMENT',paper:'A4'}
 };
-function defaultPrint(){const o={};for(const k in PRINT_TYPES){o[k]={title:PRINT_TYPES[k].title,paper:PRINT_TYPES[k].paper,orientation:['report','dailySummary','ledger','investor','claim','purchase','picklist'].includes(k)?'auto':'portrait',showLogo:true,showPrincipal:true,letterhead:'none',showCompany:true,fontSize:k==='invoice'?11:12,mTop:10,mRight:10,mBottom:10,mLeft:10,lhTop:38,lhBottom:22,copyLabels:k==='invoice'?'Customer copy, Office copy':'',footer:'',signatures:k==='invoice'?'Booker, Supply Man, Customer':k==='salary'?'Accountant, Employee':'Prepared by, Approved by',copies:1}}return o}
+function defaultPrint(){const o={};for(const k in PRINT_TYPES){o[k]={title:PRINT_TYPES[k].title,paper:PRINT_TYPES[k].paper,logoPos:'left',logoSize:0,orientation:['report','dailySummary','ledger','investor','claim','purchase','picklist'].includes(k)?'auto':'portrait',showLogo:true,showPrincipal:true,letterhead:'none',showCompany:true,fontSize:k==='invoice'?11:12,mTop:10,mRight:10,mBottom:10,mLeft:10,lhTop:38,lhBottom:22,copyLabels:k==='invoice'?'Customer copy, Office copy':'',footer:'',signatures:k==='invoice'?'Booker, Supply Man, Customer':k==='salary'?'Accountant, Employee':'Prepared by, Approved by',copies:1}}return o}
 const MODULES=[
   {id:'dashboard',label:'Dashboard',icon:'📊',group:'Main'},
   {id:'taxreport',label:'Tax report',icon:'🧮',group:'Reports'},
@@ -1767,11 +1767,18 @@ const Cloud={ready:false,ref:null,pulling:false,_t:null,
 /* =====================================================================
    PRINT ENGINE — har print developer ke set kiye format se banta hai
    ===================================================================== */
+/* Logo: jagah (left / center / right) aur size har print format mein chuni ja sakti hai */
+const logoPosOf=P=>['left','center','right'].includes(P&&P.logoPos)?P.logoPos:'left';
+const logoImg=(P,src,def)=>`<img class="lg" style="height:${N(P&&P.logoSize)>0?N(P.logoSize):def}px;max-width:${N(P&&P.logoSize)>0?Math.max(120,N(P.logoSize)*3):160}px" src="${src}">`;
 function printHeader(P,title,sub){
   const s=S();let h='';
   if(P.letterhead==='header'&&s.letterhead)h+=`<img class="lh-top" src="${s.letterhead}">`;
   else if(P.showCompany||P.showLogo){
-    h+=`<div class="ph">${P.showLogo&&s.logo?`<img class="lg" src="${s.logo}">`:''}<div class="pc">${P.showCompany?`<div class="cn">${esc(s.companyName)}</div><div class="cd">${[s.address,s.phone&&('Ph: '+s.phone),s.ntn&&('NTN: '+s.ntn),s.email].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ')}</div>`:''}</div>${P.showPrincipal&&s.principalLogo?`<img class="lg" src="${s.principalLogo}">`:''}</div>`;
+    const pos=logoPosOf(P),lgH=P.showLogo&&s.logo?logoImg(P,s.logo,52):'',pr=P.showPrincipal&&s.principalLogo?`<img class="lg" src="${s.principalLogo}">`:'';
+    const co=`<div class="pc">${P.showCompany?`<div class="cn">${esc(s.companyName)}</div><div class="cd">${[s.address,s.phone&&('Ph: '+s.phone),s.ntn&&('NTN: '+s.ntn),s.email].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ')}</div>`:''}</div>`;
+    h+=pos==='center'?`<div class="ph" style="flex-direction:column;gap:4px;align-items:center">${lgH}${co}${pr?`<div style="align-self:flex-end">${pr}</div>`:''}</div>`
+      :pos==='right'?`<div class="ph">${pr}${co}${lgH}</div>`
+      :`<div class="ph">${lgH}${co}${pr}</div>`;
   }
   if(title)h+=`<div class="pt">${esc(title)}</div>`;
   if(sub)h+=`<div class="ps">${sub}</div>`;
@@ -1852,8 +1859,10 @@ function printDoc(type,body,o){
   ${paper==='thermal'?'.doc .meta{grid-template-columns:1fr}.doc .tot{width:100%}.doc .sig{display:none}':''}${proCss}`;
   const proHeader=()=>{const d=new Date(),rid='RPT-'+dstr(d).replace(/-/g,'')+'-'+pad(d.getHours())+pad(d.getMinutes());
     const lh=P.letterhead==='header'&&s.letterhead?`<img class="lh-top" src="${s.letterhead}">`:'';
-    return lh+`<div class="ph2"><div class="l">${P.showLogo&&s.logo?`<img class="lg" src="${s.logo}">`:''}${P.showCompany!==false?`<div><div class="cn">${esc(s.companyName)}</div><div class="cd">${[s.address,s.phone&&('Ph: '+s.phone),s.ntn&&('NTN: '+s.ntn),s.email].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ')}</div></div>`:''}</div>
-      <div class="r"><div class="rtl">${esc(title||'Report')}</div>${o.sub?`<div class="rs">${o.sub}</div>`:''}<div class="rm">Report # ${rid} &nbsp;•&nbsp; Printed ${esc(nowStamp())}${ME?' by '+esc(ME.name||ME.username):''}</div></div></div><div class="bar"></div>`};
+    const pos=logoPosOf(P),lgH=P.showLogo&&s.logo?logoImg(P,s.logo,50):'';
+    const co=P.showCompany!==false?`<div><div class="cn">${esc(s.companyName)}</div><div class="cd">${[s.address,s.phone&&('Ph: '+s.phone),s.ntn&&('NTN: '+s.ntn),s.email].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ')}</div></div>`:'';
+    const tb=`<div style="text-align:right"><div class="rtl">${esc(title||'Report')}</div>${o.sub?`<div class="rs">${o.sub}</div>`:''}<div class="rm">Report # ${rid} &nbsp;•&nbsp; Printed ${esc(nowStamp())}${ME?' by '+esc(ME.name||ME.username):''}</div></div>`;
+    return lh+(pos==='center'&&lgH?`<div style="text-align:center;margin-bottom:6px">${lgH}</div>`:'')+`<div class="ph2"><div class="l">${pos==='left'?lgH:''}${co}</div><div class="r" style="display:flex;gap:10px;align-items:center;justify-content:flex-end">${tb}${pos==='right'?lgH:''}</div></div><div class="bar"></div>`};
   const proFooter=()=>{let sg=String(P.signatures||'').split(',').map(x=>x.trim()).filter(Boolean);if(sg.join()==='Prepared by,Approved by')sg=['Prepared by','Checked by','Approved by'];
     return (sg.length?`<div class="sig">${sg.map(x=>`<div><span></span>${esc(x)}</div>`).join('')}</div>`:'')+(P.footer?`<div class="pf">${esc(P.footer)}</div>`:'')+`<div class="pd"><span>${esc(s.companyName)}</span><span>${esc(s.devCredit||'Developed by Fatima-Tech')}</span></div>`};
   const one=(b,label)=>pro?`<div class="doc pro">${proHeader()}${b}${proFooter()}</div>`:`<div class="doc">${label?`<div class="cl">${esc(label)}</div>`:''}${printHeader(P,title,o.sub)}${b}${printFooter(P)}</div>`;
@@ -1868,7 +1877,7 @@ function printDoc(type,body,o){
   if(pv){
     const old=document.getElementById('printPrev');if(old)old.parentNode.removeChild(old);
     ov=document.createElement('div');ov.id='printPrev';ov.style.cssText='position:fixed;inset:0;z-index:10000;background:#525659;display:flex;flex-direction:column';
-    ov.innerHTML='<div style="display:flex;gap:10px;align-items:center;padding:8px 16px;background:#2b2d31;color:#fff;-webkit-app-region:drag"><b style="flex:1">Print preview</b><button class="btn pri" id="ppGo" style="-webkit-app-region:no-drag">🖨️ Print</button><button class="btn" id="ppX" style="-webkit-app-region:no-drag;margin-right:150px;color:#111">✕ Close</button></div><div id="ppBody" style="flex:1;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:16px"></div>';
+    ov.innerHTML='<div style="display:flex;gap:10px;align-items:center;padding:8px 16px;background:#2b2d31;color:#fff;-webkit-app-region:drag"><b style="flex:1">Print preview</b><button class="btn" id="ppPdf" style="-webkit-app-region:no-drag" title="Chrome jaisa preview: pages, zoom, Print, Save PDF">📄 PDF viewer</button><button class="btn pri" id="ppGo" style="-webkit-app-region:no-drag">🖨️ Print</button><button class="btn" id="ppX" style="-webkit-app-region:no-drag;margin-right:150px;color:#111">✕ Close</button></div><div id="ppBody" style="flex:1;overflow:auto;display:flex;justify-content:center;align-items:flex-start;padding:16px"></div>';
     document.body.appendChild(ov);
     fr.style.cssText='background:#fff;border:0;box-shadow:0 2px 14px #0009;flex:none;width:'+W+'mm;height:60vh';
     ov.querySelector('#ppBody').appendChild(fr);
@@ -1876,6 +1885,8 @@ function printDoc(type,body,o){
     const close=()=>{if(ov.parentNode)ov.parentNode.removeChild(ov);document.removeEventListener('keydown',esc2)};
     document.addEventListener('keydown',esc2);
     ov.querySelector('#ppX').onclick=close;
+    ov.querySelector('#ppPdf').onclick=()=>{if(!(window.nexaDesktop&&nexaDesktop.printPdf))return toast('Ye feature naye exe update mein aata hai.',true);
+      nexaDesktop.printPdf({html:'<!doctype html>'+fr.contentWindow.document.documentElement.outerHTML,landscape:dual||land,paper:paper==='A5'?'A5':'A4'}).then(r=>{if(r&&!r.ok)toast('PDF preview nahi khula: '+(r.why||''),true)}).catch(e=>toast(String(e.message||e),true))};
     ov.querySelector('#ppGo').onclick=()=>{
       /* exe: orientation / paper seedha Electron ko; purani exe mein ya thermal par window.print() */
       if(window.nexaDesktop&&nexaDesktop.printHtml&&paper!=='thermal'){
@@ -1917,14 +1928,19 @@ function exportExcel(name,cols,rows,foot){
   const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=cols.map(()=>({wch:16}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Report');
   XLSX.writeFile(wb,(name||'report').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')+'_'+today()+'.xlsx');
 }
+function pdfLogo(doc,P,s,W){
+  /* jsPDF header: logo ki jagah / size; wapas y shift (mm) deta hai */
+  let shift=0;const pos=logoPosOf(P),h=N(P.logoSize)>0?Math.min(30,Math.max(8,N(P.logoSize)*25.4/96)):18;
+  try{if(P.showLogo&&s.logo){const w=h;const x=pos==='right'?W-10-w:pos==='center'?(W-w)/2:10;doc.addImage(s.logo,'JPEG',x,pos==='center'?4:6,w,h);if(pos==='center')shift=h-4}}catch(e){}
+  try{if(P.showPrincipal&&s.principalLogo)doc.addImage(s.principalLogo,'JPEG',pos==='right'?10:W-28,6,18,18)}catch(e){}
+  return shift}
 function exportPDF(name,cols,rows,foot,sub){
   if(!window.jspdf||!window.jspdf.jsPDF)return toast('PDF library did not load. Use the Print button and choose "Save as PDF".',true);
   const P=Object.assign({},defaultPrint().report,S().print.report||{});
   const land=P.orientation==='landscape'||(P.orientation==='auto'&&cols.length>=9);
   const doc=new window.jspdf.jsPDF({orientation:land?'landscape':'portrait',unit:'mm',format:P.paper==='A5'?'a5':'a4'});
   const W=doc.internal.pageSize.getWidth();let y=12;const s=S();
-  try{if(P.showLogo&&s.logo)doc.addImage(s.logo,'JPEG',10,6,18,18)}catch(e){}
-  try{if(P.showPrincipal&&s.principalLogo)doc.addImage(s.principalLogo,'JPEG',W-28,6,18,18)}catch(e){}
+  y+=pdfLogo(doc,P,s,W);
   doc.setFontSize(15);doc.setFont(undefined,'bold');doc.text(s.companyName||'',W/2,y,{align:'center'});y+=6;
   doc.setFontSize(9);doc.setFont(undefined,'normal');const cd=[s.address,s.phone].filter(Boolean).join(' | ');if(cd){doc.text(cd,W/2,y,{align:'center'});y+=5}
   doc.setFontSize(12);doc.setFont(undefined,'bold');doc.text((P.title?P.title+' — ':'')+name,W/2,y+2,{align:'center'});y+=7;
@@ -2456,7 +2472,7 @@ function exportInvoicesPDF(list){
   list.forEach((iv,pi)=>{
     if(pi)doc.addPage();
     const sh=byId('shops',iv.shopId)||{};let y=12;
-    try{if(P.showLogo&&s.logo)doc.addImage(s.logo,'JPEG',10,6,18,18)}catch(e){}
+    y+=pdfLogo(doc,P,s,doc.internal.pageSize.getWidth());
     doc.setFontSize(15);doc.setFont(undefined,'bold');doc.text(s.companyName||'',W/2,y,{align:'center'});y+=6;
     doc.setFontSize(9);doc.setFont(undefined,'normal');
     const cd=[s.address,s.phone&&('Ph: '+s.phone),s.ntn&&('NTN: '+s.ntn)].filter(Boolean).join(' | ');if(cd){doc.text(cd,W/2,y,{align:'center'});y+=5}
@@ -4494,21 +4510,24 @@ const DEV_TABS={
    <div class="row mt"><button class="btn pri" id="dsSave">💾 Save branding</button></div></div>`;
   $('#dsLH').onclick=async()=>{const f=await pickFile('image/*,.pdf');if(!f)return;try{S().letterhead=f.name.toLowerCase().endsWith('.pdf')?await pdfFirstPage(f):await readImage(f,1400,.8);save();toast('Letterhead applied.');renderDev()}catch(e){toast(e.message,true)}};
   $('#dsSave').onclick=()=>{Object.assign(S(),{appName:V('dsApp'),companyName:V('dsCo'),tagline:V('dsTag'),principalName:V('dsPr'),phone:V('dsPh'),email:V('dsEm'),ntn:V('dsNtn'),address:V('dsAd'),accent:V('dsAcc'),sideColor:V('dsSide'),currency:V('dsCur'),dateFormat:V('dsDF'),theme:V('dsTh'),mode:V('dsMode'),loginTitle:V('dsLT'),loginSub:V('dsLS'),devCredit:V('dsDev')});log('Developer','Branding saved');save();applyBranding();toast('Branding saved.')}}],
- print:['Print formats',el=>{const P=S().print;el.innerHTML=`<div class="card"><h3>Format of each print</h3><div class="grid">${F('Which print',sel('dpT',Object.entries(PRINT_TYPES).map(([v,x])=>({v,t:x.label})),'invoice'))}</div><div id="dpF" class="mt"></div></div>
+ print:['Print formats',el=>{const P=S().print;el.innerHTML=`<div class="card"><h3>Company logo (reports aur invoice dono par)</h3><div class="row" style="align-items:center"><div id="dpLogoPrev">${S().logo?`<img src="${S().logo}" style="height:56px;max-width:220px;object-fit:contain;border:1px solid var(--line);border-radius:6px;padding:4px;background:#fff">`:'<span class="muted">Abhi logo nahi lagaya.</span>'}</div><button class="btn" id="dpLogoUp">⬆️ Logo upload</button>${S().logo?'<button class="btn" id="dpLogoDel">Hatayein</button>':''}</div><p class="small muted mt">Neeche har print ke liye logo ki jagah (left / center / right) aur size chun sakte hain.</p></div>
+  <div class="card"><h3>Format of each print</h3><div class="grid">${F('Which print',sel('dpT',Object.entries(PRINT_TYPES).map(([v,x])=>({v,t:x.label})),'invoice'))}</div><div id="dpF" class="mt"></div></div>
    <div class="note">"2 copies on A4" prints two copies on one A4 page (for example Customer copy and Office copy) with a cut line in between. A long invoice shrinks automatically to fit. Margins are in mm from the paper edge. In letterhead "background" mode, the blank space at top / bottom is set from the letterhead fields.</div>`;
   const draw=()=>{const k=V('dpT'),p=P[k];$('#dpF').innerHTML=`<div class="grid">${F('Print title',inp('dpTi',p.title,'text','placeholder="Blank = no title"'),'wide')}
     ${F('Paper',sel('dpPa',[{v:'A4',t:'A4 (full page)'},{v:'A4dual',t:'2 copies on A4 landscape — side by side (long invoices continue on next page)'},{v:'A5',t:'A5'},{v:'thermal',t:'Thermal 80mm'}],p.paper==='A4dual_v'?'A4dual':p.paper))}${F('Orientation',sel('dpOr',[{v:'auto',t:'Auto (zyada columns = landscape, kam = portrait)'},{v:'portrait',t:'Portrait'},{v:'landscape',t:'Landscape'}],p.orientation))}
     ${F('Letterhead',sel('dpLh',[{v:'none',t:'None'},{v:'header',t:'As top header'},{v:'background',t:'Full page background'}],p.letterhead))}${F('Copies (not used on 2-copy paper)',inp('dpCp',p.copies,'number','min="1" max="4"'))}
-    ${F('Show logo',sel('dpLg',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showLogo?'1':'0'))}${F('Principal logo',sel('dpPl',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showPrincipal?'1':'0'))}${F('Company name / address',sel('dpCo',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showCompany?'1':'0'))}${F('Font size',inp('dpFs',p.fontSize,'number'))}
+    ${F('Show logo',sel('dpLg',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showLogo?'1':'0'))}${F('Logo position',sel('dpLP',[{v:'left',t:'Left'},{v:'center',t:'Center (upar beech mein)'},{v:'right',t:'Right'}],logoPosOf(p)))}${F('Logo size (px, 0 = auto)',inp('dpLS',p.logoSize||0,'number','min="0" max="160"'))}${F('Principal logo',sel('dpPl',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showPrincipal?'1':'0'))}${F('Company name / address',sel('dpCo',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showCompany?'1':'0'))}${F('Font size',inp('dpFs',p.fontSize,'number'))}
     ${F('Margin top (mm)',inp('dpMT',p.mTop??10,'number'))}${F('Margin right (mm)',inp('dpMR',p.mRight??10,'number'))}${F('Margin bottom (mm)',inp('dpMB',p.mBottom??10,'number'))}${F('Margin left (mm)',inp('dpML',p.mLeft??10,'number'))}
     ${F('Letterhead top space (mm)',inp('dpTop',p.lhTop??38,'number'))}${F('Letterhead bottom space (mm)',inp('dpBot',p.lhBottom??22,'number'))}
     ${F('Copy names (comma separated)',inp('dpCL',p.copyLabels||'','text','placeholder="Customer copy, Office copy"'),'wide')}
     ${F('Footer note',inp('dpFt',p.footer),'wide')}${F('Signature lines (comma separated)',inp('dpSg',p.signatures),'wide')}</div>
     <div class="row mt"><button class="btn pri" id="dpSave">💾 Save format</button><button class="btn" id="dpPrev">👁️ Sample print</button><button class="btn" id="dpAll">Apply this format to all prints</button></div>`;
-    const read=()=>({title:V('dpTi'),paper:V('dpPa'),orientation:V('dpOr'),letterhead:V('dpLh'),copies:N(V('dpCp'))||1,showLogo:V('dpLg')==='1',showPrincipal:V('dpPl')==='1',showCompany:V('dpCo')==='1',fontSize:N(V('dpFs'))||12,lhTop:N(V('dpTop')),lhBottom:N(V('dpBot')),mTop:N(V('dpMT')),mRight:N(V('dpMR')),mBottom:N(V('dpMB')),mLeft:N(V('dpML')),copyLabels:V('dpCL'),footer:V('dpFt'),signatures:V('dpSg')});
+    const read=()=>({title:V('dpTi'),paper:V('dpPa'),orientation:V('dpOr'),letterhead:V('dpLh'),copies:N(V('dpCp'))||1,showLogo:V('dpLg')==='1',logoPos:V('dpLP'),logoSize:N(V('dpLS')),showPrincipal:V('dpPl')==='1',showCompany:V('dpCo')==='1',fontSize:N(V('dpFs'))||12,lhTop:N(V('dpTop')),lhBottom:N(V('dpBot')),mTop:N(V('dpMT')),mRight:N(V('dpMR')),mBottom:N(V('dpMB')),mLeft:N(V('dpML')),copyLabels:V('dpCL'),footer:V('dpFt'),signatures:V('dpSg')});
     $('#dpSave').onclick=()=>{P[k]=read();log('Developer','Print format',k);save();toast('Format saved.')};
-    $('#dpAll').onclick=()=>confirmBox('Apply paper, logo, letterhead, font and footer to all prints? (Each print keeps its own title.)',()=>{const r=read();Object.keys(P).forEach(x=>{P[x]={...r,title:P[x].title,copyLabels:P[x].copyLabels}});save();toast('All prints updated.')});
+    $('#dpAll').onclick=()=>confirmBox('Apply paper, logo, letterhead, font and footer to all prints? (Each print keeps its own title.)',()=>{const r=read();Object.keys(P).forEach(x=>{P[x]={...r,title:P[x].title,copyLabels:P[x].copyLabels,orientation:P[x].orientation}});save();toast('All prints updated.')});
     $('#dpPrev').onclick=()=>{const old=P[k];P[k]=read();printDoc(k,sampleBody(k));P[k]=old}};
+  $('#dpLogoUp').onclick=async()=>{const f=await pickFile('image/*');if(!f)return;try{S().logo=await readImage(f,600,.85);save();applyBranding();toast('Logo lag gaya.');render()}catch(e){toast(e.message,true)}};
+  if($('#dpLogoDel'))$('#dpLogoDel').onclick=()=>{S().logo='';save();applyBranding();render()};
   $('#dpT').onchange=draw;draw()}],
  modules:['Modules on / off',el=>{const m=S().modules;el.innerHTML=`<div class="card"><h3>Which modules are in the system</h3><p class="muted">A disabled module is hidden from every user (including admin). Its data stays safe.</p><div class="row">${MODULES.filter(x=>!x.devOnly&&x.id!=='help').map(x=>`<label class="chip"><input type="checkbox" data-mod="${x.id}" ${m[x.id]!==false?'checked':''}> ${x.icon} ${esc(x.label)}</label>`).join('')}</div><div class="row mt"><button class="btn pri" id="dmSave">💾 Save</button></div></div>`;
   $('#dmSave').onclick=()=>{$$('[data-mod]').forEach(c=>m[c.dataset.mod]=c.checked);m.dashboard=true;log('Developer','Modules saved');save();buildNav();toast('Modules saved.')}}],
