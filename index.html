@@ -302,6 +302,26 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:color-mix(in srgb,var(--accent)
 .modal-bg.on .modal{animation:popIn .26s var(--ease)}
 .btn{transition:transform .08s ease,border-color .15s,color .15s,background .15s,filter .15s}
 .btn:active{transform:scale(.97)}
+/* ---- UI polish (FT UI Pack se, sirf wo cheezen jo is app ke liye theek hain) ---- */
+.btn:hover{box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 18%,transparent)}
+.btn:disabled:hover{box-shadow:none}
+.card{transition:box-shadow .25s,border-color .25s}
+.card:hover{box-shadow:0 6px 20px rgba(0,0,0,.06)}
+@keyframes ftFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#view.ftIn>*{animation:ftFade .22s ease both}
+@keyframes ftDrop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.user-menu.on{animation:ftDrop .18s ease}
+/* loading skeleton (shimmer) */
+.skel{display:block;height:14px;margin:10px 0;border-radius:7px;background:linear-gradient(90deg,var(--soft-2) 25%,var(--soft) 50%,var(--soft-2) 75%);background-size:200% 100%;animation:ftShimmer 1.4s infinite}
+.skel.w40{width:40%}.skel.w60{width:60%}.skel.w80{width:80%}
+@keyframes ftShimmer{to{background-position:-200% 0}}
+/* back to top */
+#toTop{position:fixed;right:20px;bottom:24px;z-index:60;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--accent);font-size:20px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.18);opacity:0;pointer-events:none;transform:translateY(10px);transition:opacity .25s,transform .25s}
+#toTop.on{opacity:1;pointer-events:auto;transform:none}
+#toTop:hover{border-color:var(--accent)}
+@media(max-width:900px){#toTop{bottom:calc(var(--nav-h) + 16px + env(safe-area-inset-bottom));right:14px}}
+@media print{#toTop,.skel{display:none!important}}
+@media(prefers-reduced-motion:reduce){#view.ftIn>*,.user-menu.on,.skel{animation:none}}
 .nav-item{transition:background .15s,color .15s}
 .tabs button{transition:background .18s,color .18s,border-color .18s}
 .kpi{transition:border-color .2s,box-shadow .2s}
@@ -2111,7 +2131,7 @@ function buildNav(){
   $('#bottomNav').style.gridTemplateColumns=`repeat(${bn.length+1},1fr)`;
   $('#bottomNav').innerHTML=bn.map(m=>`<button data-go="${m.id}" class="${m.id===CUR?'on':''}"><i>${m.icon}</i>${esc(m.label.split(/[ /]/)[0])}</button>`).join('')+`<button data-menu="1"><i>☰</i>More</button>`;
 }
-function go(id){if(!canSee(id))id=MODULES.find(m=>canSee(m.id)).id;CUR=id;document.body.classList.remove('drawer');NAV_ANIM=true;render();window.scrollTo(0,0);try{history.replaceState(null,'','#'+id)}catch(e){}}
+function go(id){if(!canSee(id))id=MODULES.find(m=>canSee(m.id)).id;CUR=id;document.body.classList.remove('drawer');NAV_ANIM=true;{const v=document.getElementById('view');if(v){v.classList.remove('ftIn');void v.offsetWidth}}render();{const v=document.getElementById('view');if(v)v.classList.add('ftIn')}window.scrollTo(0,0);try{history.replaceState(null,'','#'+id)}catch(e){}}
 let NAV_ANIM=false;const KPI_LAST={};
 const REDUCED=()=>!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
 /* numbers count up from 0 on a new screen; on a live refresh only changed figures move and flash */
@@ -2162,6 +2182,13 @@ function syncTitleBar(){
   }catch(e){}
 }
 /* Desktop (.exe): apne minimize / maximize / close buttons (frame nahi hai) */
+/* Back-to-top button (lambi list / report ke liye) */
+(function(){
+  let b=null;const mk=()=>{if(b||!document.body)return;b=document.createElement('button');b.id='toTop';b.type='button';b.title='Upar jayein';b.setAttribute('aria-label','Back to top');b.textContent='↑';
+    b.onclick=()=>window.scrollTo({top:0,behavior:'smooth'});document.body.appendChild(b)};
+  const upd=()=>{mk();if(b)b.classList.toggle('on',(window.scrollY||document.documentElement.scrollTop)>500)};
+  window.addEventListener('scroll',upd,{passive:true});
+})();
 function initWinCtl(){
   if(!(window.nexaDesktop&&nexaDesktop.winCtl)||document.getElementById('winCtl'))return;
   const d=document.createElement('div');d.id='winCtl';
@@ -2654,11 +2681,13 @@ function lvRow(x){let p=null;try{p=JSON.parse(x.payload)}catch(e){}
 function lvInv(x){const r=lvRow(x);if(!r)return'—';
   if(miDone(r)){const iv=DB.invoices.find(i=>i.id===x.uuid);return badge('Sales invoice ✓'+(iv?' '+iv.no:''),'ok')}
   return`<button class="btn sm pri" data-lvi="${esc(x.uuid)}">⬇️ Invoice banayein</button>`}
+const skelRows=n=>Array.from({length:n},(_,i)=>`<span class="skel ${['w80','','w60'][i%3]}"></span>`).join('');
 function lvList(){const q=LV.q.toLowerCase();return Live.orders.filter(x=>(!CO.on||(x.co||'main')===CO.cur)&&(!LV.date||x.date===LV.date)&&(!LV.booker||x.bookerId===LV.booker)&&(!q||[x.no,x.shopName,x.bookerName].join(' ').toLowerCase().includes(q)))}
 function drawLive(){
   const o=$('#lvOut');if(!o)return;
   const q=LV.q.toLowerCase();let l=Live.orders.filter(x=>(!CO.on||(x.co||'main')===CO.cur)&&(!LV.date||x.date===LV.date)&&(!LV.booker||x.bookerId===LV.booker)&&(!q||[x.no,x.shopName,x.bookerName].join(' ').toLowerCase().includes(q)));
   const st=$('#lvState');if(st)st.innerHTML=Live.state==='live'?badge(Live.cache?'Offline (purana data)':'🟢 Live',Live.cache?'warn':'ok'):Live.state==='error'?badge('Error: '+Live.err,'bad'):badge('Connect ho raha hai…','warn');
+  if(!Live.orders.length&&Live.state!=='live'&&Live.state!=='error'){o.innerHTML=skelRows(6);return}
   o.innerHTML=table([{t:'Date'},{t:'Booker'},{t:'Order #'},{t:'Shop'},{t:'Items',n:1},{t:'Net',n:1},{t:'Synced'},{t:'Sales invoice'},{t:''}],l.map(x=>[fmtDate(x.date),esc(x.bookerName),esc(x.no),esc(x.shopName),x.itemCount,fmt(x.net),clockOf(x.syncedAtMs),lvInv(x),x.payload?`<button class="btn sm" data-lv="${esc(x.uuid)}">👁</button>`:'']),l.length?['',l.length+' orders','','','',fmt(sum(l,x=>x.net)),'','','']:null);
   $$('#lvOut [data-lv]').forEach(b=>b.onclick=()=>{const x=Live.orders.find(z=>z.uuid===b.dataset.lv);let iv={};try{iv=JSON.parse(x.payload)}catch(e){}
     modal('Order '+x.no,`<p><b>${esc(x.shopName)}</b> • ${esc(x.bookerName)} • ${fmtDate(x.date)}</p>${table([{t:'Item'},{t:'Qty'},{t:'Rate',n:1},{t:'Total',n:1}],(iv.items||[]).map(i=>[esc(i.name),splitPcs({packing:i.packing},i.pcs),fmt(i.rate),fmt(i.gross-i.disc)]))}<p class="small muted">UUID: ${esc(x.uuid)}</p>`)});
