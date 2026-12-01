@@ -1843,11 +1843,18 @@ function printDoc(type,body,o){
     const close=()=>{if(ov.parentNode)ov.parentNode.removeChild(ov);document.removeEventListener('keydown',esc2)};
     document.addEventListener('keydown',esc2);
     ov.querySelector('#ppX').onclick=close;
-    ov.querySelector('#ppGo').onclick=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}};
+    ov.querySelector('#ppGo').onclick=()=>{
+      /* exe: orientation / paper seedha Electron ko; purani exe mein ya thermal par window.print() */
+      if(window.nexaDesktop&&nexaDesktop.printHtml&&paper!=='thermal'){
+        nexaDesktop.printHtml({html:'<!doctype html>'+fr.contentWindow.document.documentElement.outerHTML,landscape:dual||land,paper:paper==='A5'?'A5':'A4'}).then(r=>{if(r&&!r.ok&&r.why&&!/cancel/i.test(r.why))toast('Print nahi hua: '+r.why,true)}).catch(()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}});return}
+      try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}};
   }else{fr.style.cssText='position:fixed;left:-20000px;top:0;width:1200px;height:900px;border:0;visibility:hidden';document.body.appendChild(fr)}
   const d=fr.contentWindow.document;d.open();d.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title||s.companyName)}</title><style>${css}</style></head><body>${html}</body></html>`);d.close();
   const go=()=>{
-    if(pv){setTimeout(()=>{try{fr.style.height=Math.max(400,d.documentElement.scrollHeight+20)+'px'}catch(e){}},80);return}
+    if(pv){setTimeout(()=>{try{
+      /* preview ka size asli kaghaz jaisa: portrait = lamba, landscape = chaura (kam az kam poora ek page) */
+      const ph=H>0?Math.round(H*96/25.4):0,ch=d.documentElement.scrollHeight;
+      fr.style.height=(ph?Math.max(1,Math.ceil(ch/ph))*ph:Math.max(400,ch+20))+'px'}catch(e){}},80);return}
     setTimeout(()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}setTimeout(()=>fr.remove(),60000)},60)};
   const imgs=Array.from(d.images);let left=imgs.length;if(!left)setTimeout(go,150);else imgs.forEach(im=>{const done=()=>{if(--left===0)setTimeout(go,100)};im.complete?done():(im.onload=im.onerror=done)});
   return fr;
@@ -3871,11 +3878,16 @@ const REPORTS={
     const cards=[['Invoices',p.count],['Gross sales',money(p.gross)],['Discount',money(p.disc)],['Net sales',money(p.sales)],['Investment (cost of goods sold)',money(p.cogs)],['Cash sales',money(sum(activeInv().filter(i=>i.date===d),invCash))],['Credit given',money(sum(activeInv().filter(i=>i.date===d),invDue))],['Supply man collection',money(col)],['Market recovery',money(rec)],['Returns',money(p.retVal)],['Expenses',money(p.exp)],['Gross profit',money(p.gp)],['Gross margin',(p.netSales>0?(p.gp/p.netSales*100).toFixed(1):'0.0')+'%'],['Net profit (after expenses)',money(p.net)],['Purchases (stock bought)',money(sum(DB.purchases.filter(x=>x.date===d),x=>N(x.total)))],['Total cash in',money(cashIn)],['Total cash out',money(cashOut)],['Cash + bank balance',money(sum(DB.accounts,a=>accountBalance(a.id,d)))],['Market credit (total)',money(sum(DB.shops,s=>Math.max(0,shopDue(s.id))))]];
     const bk=usersByRole('booker').map(b=>{const iv=activeInv().filter(i=>i.bookerId===b.id&&i.date===d);return[b.name||b.username,iv.length,sum(iv,i=>i.net),sum(iv,invDue),sum(approvedRec().filter(r=>r.collectorId===b.id&&(r.approvedDate||r.date)===d),r=>r.amount)]});
     return{cards,cols:[{t:'Booker'},{t:'Invoices',n:1},{t:'Sales',n:1},{t:'Credit',n:1},{t:'Recovery',n:1}],rows:bk,sub:fmtDate(d)}}},
-  credit:{t:'Market credit (shop wise)',f:()=>F('Route',sel('rR',[...new Set(DB.shops.map(s=>s.route).filter(Boolean))],'','All'))+F('Booker',sel('rB',usersByRole('booker').map(u=>({v:u.id,t:u.name||u.username})),'','All'))+F('Only shops with credit',sel('rO',[{v:'1',t:'Yes'},{v:'',t:'All shops'}],'1')),b:()=>{
-    const l=DB.shops.filter(s=>(!V('rR')||s.route===V('rR'))&&(!V('rB')||s.bookerId===V('rB'))).map(s=>[s,shopDue(s.id)]).filter(x=>!V('rO')||x[1]>0.5).sort((a,b)=>b[1]-a[1]);
-    return{cols:[{t:'Shop'},{t:'Owner'},{t:'Phone'},{t:'Route'},{t:'Booker'},{t:'Limit',n:1},{t:'Outstanding',n:1}],rows:l.map(([s,d])=>[s.name,s.owner||'',s.phone||'',s.route||'',(byId('users',s.bookerId)||{}).name||'',N(s.creditLimit),d]),foot:['Total '+l.length,'','','','','',sum(l,x=>x[1])],ids:l.map(x=>x[0].id),html:'<p class="small muted">Click any shop to open its bills ledger and payment statement.</p>'}},
-    a:(out,R)=>out.querySelectorAll('tbody tr').forEach((tr,i)=>{if(!R.ids[i])return;tr.classList.add('clk');tr.title='Open ledger';tr.onclick=()=>showLedger(R.ids[i])})},
-  creditBooker:{t:'Market credit (booker wise)',b:()=>{const rows=[...usersByRole('booker'),{id:'',name:'No booker assigned'}].map(b=>{const sh=DB.shops.filter(s=>(s.bookerId||'')===b.id);const d=sh.map(s=>shopDue(s.id));return[b.name||b.username,sh.length,d.filter(x=>x>0.5).length,sum(d,x=>Math.max(0,x))]});return{cols:[{t:'Booker'},{t:'Shops',n:1},{t:'Shops with credit',n:1},{t:'Outstanding',n:1}],rows,foot:['Total',sum(rows,r=>r[1]),sum(rows,r=>r[2]),sum(rows,r=>r[3])]}}},
+  credit:{t:'Market credit',f:()=>F('View',sel('rV',[{v:'shop',t:'Shop wise'},{v:'booker',t:'Booker wise'}],'shop'))+F('Booker',sel('rB',usersByRole('booker').map(u=>({v:u.id,t:u.name||u.username})),'','All bookers'))+F('Route',sel('rR',[...new Set(DB.shops.map(s=>s.route).filter(Boolean))],'','All'))+F('Only shops with credit',sel('rO',[{v:'1',t:'Yes'},{v:'',t:'All shops'}],'1')),b:()=>{
+    const bookerName=id=>id?((byId('users',id)||{}).name||(byId('users',id)||{}).username||''):'No booker assigned';
+    const base=DB.shops.filter(s=>(!V('rR')||s.route===V('rR'))&&(!V('rB')||s.bookerId===V('rB')));
+    if(V('rV')==='booker'){
+      const bks=[...usersByRole('booker'),{id:''}].filter(b=>V('rB')?b.id===V('rB'):true);
+      const rows=bks.map(b=>{const sh=base.filter(s=>(s.bookerId||'')===b.id);const d=sh.map(s=>shopDue(s.id));return[bookerName(b.id),sh.length,d.filter(x=>x>0.5).length,sum(d,x=>Math.max(0,x))]}).filter(r=>r[1]>0||V('rB'));
+      return{cols:[{t:'Booker'},{t:'Shops',n:1},{t:'Shops with credit',n:1},{t:'Outstanding',n:1}],rows,foot:['Total',sum(rows,r=>r[1]),sum(rows,r=>r[2]),sum(rows,r=>r[3])],sub:'Booker wise'+(V('rR')?' • Route '+V('rR'):'')}}
+    const l=base.map(s=>[s,shopDue(s.id)]).filter(x=>!V('rO')||x[1]>0.5).sort((a,b)=>b[1]-a[1]);
+    return{cols:[{t:'Shop'},{t:'Owner'},{t:'Phone'},{t:'Route'},{t:'Booker'},{t:'Limit',n:1},{t:'Outstanding',n:1}],rows:l.map(([s,d])=>[s.name,s.owner||'',s.phone||'',s.route||'',(byId('users',s.bookerId)||{}).name||'',N(s.creditLimit),d]),foot:['Total '+l.length,'','','','','',sum(l,x=>x[1])],ids:l.map(x=>x[0].id),sub:'Shop wise'+(V('rB')?' • Booker '+bookerName(V('rB')):'')+(V('rR')?' • Route '+V('rR'):''),html:'<p class="small muted">Shop wise: kisi bhi shop par click karein to uska ledger khul jayega.</p>'}},
+    a:(out,R)=>out.querySelectorAll('tbody tr').forEach((tr,i)=>{if(!R.ids||!R.ids[i])return;tr.classList.add('clk');tr.title='Open ledger';tr.onclick=()=>showLedger(R.ids[i])})},
   sales:{t:'Sales (invoice wise)',f:()=>dateRange('r')+F('Booker',sel('rB',usersByRole('booker').map(u=>({v:u.id,t:u.name||u.username})),'','All')),b:()=>{const l=activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))&&(!V('rB')||i.bookerId===V('rB')));
     return{cols:[{t:'Inv #'},{t:'Date'},{t:'Shop'},{t:'Booker'},{t:'Type'},{t:'Gross',n:1},{t:'Discount',n:1},{t:'Tax',n:1},{t:'Net',n:1}],rows:l.map(i=>[i.no,fmtDate(i.date),i.shopName,i.bookerName,i.payType,i.gross,i.discount,i.tax,i.net]),foot:['Total',l.length,'','','',sum(l,i=>i.gross),sum(l,i=>i.discount),sum(l,i=>i.tax),sum(l,i=>i.net)],sub:fmtDate(V('rFrom'))+' to '+fmtDate(V('rTo'))}}},
   productSales:{t:'Product wise sales',f:()=>dateRange('r')+F('Brand',sel('rBr',[...new Set(DB.products.map(p=>p.brand).filter(Boolean))],'','All')),b:()=>{const a={};activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))).forEach(i=>i.items.forEach(it=>{if(V('rBr')&&it.brand!==V('rBr'))return;const x=a[it.productId]=a[it.productId]||{n:it.name,b:it.brand,pk:it.packing,pcs:0,amt:0,cost:0};x.pcs+=N(it.pcs);x.amt+=N(it.gross)-N(it.disc);x.cost+=N(it.pcs)*N(it.cost)}));
