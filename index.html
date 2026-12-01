@@ -1119,7 +1119,7 @@ const PRINT_TYPES={
   dailySummary:{label:'Daily summary',title:'DAILY BUSINESS SUMMARY',paper:'A4'},
   investor:{label:'Investor statement',title:'INVESTOR STATEMENT',paper:'A4'}
 };
-function defaultPrint(){const o={};for(const k in PRINT_TYPES){o[k]={title:PRINT_TYPES[k].title,paper:PRINT_TYPES[k].paper,orientation:'portrait',showLogo:true,showPrincipal:true,letterhead:'none',showCompany:true,fontSize:k==='invoice'?11:12,mTop:10,mRight:10,mBottom:10,mLeft:10,lhTop:38,lhBottom:22,copyLabels:k==='invoice'?'Customer copy, Office copy':'',footer:'',signatures:k==='invoice'?'Booker, Supply Man, Customer':k==='salary'?'Accountant, Employee':'Prepared by, Approved by',copies:1}}return o}
+function defaultPrint(){const o={};for(const k in PRINT_TYPES){o[k]={title:PRINT_TYPES[k].title,paper:PRINT_TYPES[k].paper,orientation:['report','dailySummary','ledger','investor','claim','purchase','picklist'].includes(k)?'auto':'portrait',showLogo:true,showPrincipal:true,letterhead:'none',showCompany:true,fontSize:k==='invoice'?11:12,mTop:10,mRight:10,mBottom:10,mLeft:10,lhTop:38,lhBottom:22,copyLabels:k==='invoice'?'Customer copy, Office copy':'',footer:'',signatures:k==='invoice'?'Booker, Supply Man, Customer':k==='salary'?'Accountant, Employee':'Prepared by, Approved by',copies:1}}return o}
 const MODULES=[
   {id:'dashboard',label:'Dashboard',icon:'📊',group:'Main'},
   {id:'taxreport',label:'Tax report',icon:'🧮',group:'Reports'},
@@ -1214,6 +1214,7 @@ function normalize(d){
   const f=freshDB();const out=deepMerge(f,d||{});
   out.settings=deepMerge(defaultSettings(),(d&&d.settings)||{});
   out.settings.print=deepMerge(defaultPrint(),((d&&d.settings)||{}).print||{});
+  if(!out.settings.printAuto1){out.settings.printAuto1=true;['report','dailySummary','ledger','investor','claim','purchase','picklist'].forEach(k=>{if(out.settings.print[k])out.settings.print[k].orientation='auto'})}
   if(!out.users.some(u=>u.role==='developer'))out.users.unshift(f.users[0]);
   if(!out.accounts.length)out.accounts=f.accounts;
   if(String(out.settings.accent).toLowerCase()==='#0e7c6b'&&String(out.settings.sideColor).toLowerCase()==='#16323a'){out.settings.accent='#3949ab';out.settings.sideColor='#1a1d3a'}
@@ -1779,11 +1780,16 @@ function printFooter(P){
    (P.footer?`<div class="pf">${esc(P.footer)}</div>`:'')+
    `<div class="pd">Printed ${esc(nowStamp())}${ME?' by '+esc(ME.name||ME.username):''} • ${esc(S().devCredit||'')}</div>`;
 }
+/* Auto orientation: zyada columns (7+) wali table landscape, baqi portrait */
+function autoLand(body){
+  try{const t=document.createElement('template');t.innerHTML=(Array.isArray(body)?body:[body]).join('');let mx=0;
+    t.content.querySelectorAll('table').forEach(tb=>{if(tb.matches('.kv,.tot'))return;tb.querySelectorAll('tr').forEach(tr=>{let n=0;tr.querySelectorAll(':scope>th,:scope>td').forEach(c=>{n+=parseInt(c.getAttribute('colspan')||'1',10)||1});if(n>mx)mx=n})});
+    return mx>=7}catch(e){return false}}
 function printDoc(type,body,o){
   if(window.NexaApk){toast('Phone se print nahi hota — PDF ka button istemal karein (invoice ke liye 🖨️ PDF bana deta hai).',true);return}
   o=o||{};const s=S();const P=Object.assign({},defaultPrint()[type]||defaultPrint().report,s.print[type]||{});
   const title=o.title!==undefined?(type==='report'&&P.title&&o.title?P.title+' — '+o.title:o.title):(P.title||'');
-  const paper=(P.paper==='A4dual_v'?'A4dual':P.paper)||'A4';const dual=paper==='A4dual';const land=P.orientation==='landscape';
+  const paper=(P.paper==='A4dual_v'?'A4dual':P.paper)||'A4';const dual=paper==='A4dual';const land=P.orientation==='auto'?autoLand(body):P.orientation==='landscape';
   const lhBg=P.letterhead==='background'&&s.letterhead;const fs=N(P.fontSize)||12;
   const mm=(v,d)=>{const x=parseFloat(v);return isFinite(x)&&x>=0?x:d};
   const mT=mm(P.mTop,10),mR=mm(P.mRight,10),mB=mm(P.mBottom,10),mL=mm(P.mLeft,10);
@@ -1804,15 +1810,16 @@ function printDoc(type,body,o){
   .lhfix2{position:fixed;top:0;width:${W/2}mm;height:${H}mm;object-fit:fill;z-index:-1}
   .cl{float:right;border:1.5px solid #222;padding:1px 8px;font-size:${fs-1}px;font-weight:700;border-radius:3px;margin:0 0 3px 6px}
   .doc .lh-top{width:100%;max-height:40mm;object-fit:contain;display:block;margin-bottom:4px}
-  .doc .ph{display:flex;align-items:center;gap:10px;border-bottom:2px solid #222;padding-bottom:5px}.doc .ph .pc{flex:1;text-align:center}.doc .lg{height:${paper==='thermal'?'28px':dual?'40px':'52px'};max-width:28%;object-fit:contain}
+  .doc .ph{display:flex;align-items:center;gap:10px;border-bottom:2px solid #222;padding-bottom:6px;box-shadow:0 3px 0 -1px #bbb}.doc .ph .pc{flex:1;text-align:center}.doc .lg{height:${paper==='thermal'?'28px':dual?'40px':'52px'};max-width:28%;object-fit:contain}
   .doc .cn{font-size:${fs+(dual?6:8)}px;font-weight:700}.doc .cd{font-size:${fs-2}px;color:#333;margin-top:2px}
-  .doc .pt{text-align:center;font-weight:700;font-size:${fs+3}px;margin:6px 0 4px;letter-spacing:.5px;clear:both}.doc .ps{text-align:center;font-size:${fs-1}px;color:#333;margin-bottom:6px}
-  .doc table{width:100%;border-collapse:collapse;margin-top:6px}.doc th,.doc td{border:1px solid #777;padding:3px 5px;font-size:${fs-1}px;vertical-align:top}.doc th{background:#eee}.doc td.n,.doc th.n{text-align:right;white-space:nowrap}
+  .doc .pt{text-align:center;font-weight:700;font-size:${fs+3}px;margin:10px 0 4px;letter-spacing:1px;text-transform:uppercase;clear:both}.doc .pt::after{content:'';display:block;width:56px;height:2px;background:#222;margin:4px auto 0}.doc .ps{text-align:center;font-size:${fs-1}px;color:#333;margin-bottom:6px}
+  .doc table{width:100%;border-collapse:collapse;margin-top:8px}.doc th,.doc td{border:1px solid #b5b5b5;padding:4px 6px;font-size:${fs-1}px;vertical-align:top}.doc th{background:#e4e7eb;color:#111;font-weight:700;border-color:#8a8a8a;text-transform:none}.doc td.n,.doc th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .doc tbody tr:nth-child(even) td{background:#f6f7f9}.doc tfoot td{background:#e4e7eb;font-weight:700;border-top:2px solid #222}.doc table.kv tbody tr:nth-child(even) td{background:#f6f7f9}
   .doc thead{display:table-header-group}.doc tr{break-inside:avoid;page-break-inside:avoid}
   .doc .meta{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;font-size:${fs-1}px;margin-top:6px}
   .doc .tot{margin-left:auto;width:60%;margin-top:6px}.doc .tot td{border:0;border-bottom:1px solid #ccc}.doc .tot tr:last-child td{font-weight:700;font-size:${fs+1}px;border-bottom:2px solid #222}
   .doc .sig{display:flex;gap:18px;justify-content:space-between;margin-top:${dual?22:34}px;font-size:${fs-1}px;break-inside:avoid}.doc .sig div{flex:1;text-align:center}.doc .sig span{display:block;border-top:1px solid #222;margin-bottom:3px}
-  .doc .pf{text-align:center;margin-top:10px;font-size:${fs-1}px}.doc .pd{text-align:center;margin-top:6px;font-size:9px;color:#666}
+  .doc .pf{text-align:center;margin-top:10px;font-size:${fs-1}px}.doc .pd{text-align:center;margin-top:8px;padding-top:4px;border-top:1px solid #ccc;font-size:9px;color:#666}
   .doc .kv td{padding:4px 6px}.doc .kv td:last-child{text-align:right;font-weight:700}
   .doc h4{margin:12px 0 2px;font-size:${fs+1}px}.doc .pbreak{break-before:page;page-break-before:always}
   ${paper==='thermal'?'.doc .meta{grid-template-columns:1fr}.doc .tot{width:100%}.doc .sig{display:none}':''}`;
@@ -1857,7 +1864,7 @@ function exportExcel(name,cols,rows,foot){
 function exportPDF(name,cols,rows,foot,sub){
   if(!window.jspdf||!window.jspdf.jsPDF)return toast('PDF library did not load. Use the Print button and choose "Save as PDF".',true);
   const P=Object.assign({},defaultPrint().report,S().print.report||{});
-  const land=P.orientation==='landscape'||cols.length>7;
+  const land=P.orientation==='landscape'||(P.orientation==='auto'&&cols.length>=7)||cols.length>7;
   const doc=new window.jspdf.jsPDF({orientation:land?'landscape':'portrait',unit:'mm',format:P.paper==='A5'?'a5':'a4'});
   const W=doc.internal.pageSize.getWidth();let y=12;const s=S();
   try{if(P.showLogo&&s.logo)doc.addImage(s.logo,'JPEG',10,6,18,18)}catch(e){}
@@ -4436,7 +4443,7 @@ const DEV_TABS={
  print:['Print formats',el=>{const P=S().print;el.innerHTML=`<div class="card"><h3>Format of each print</h3><div class="grid">${F('Which print',sel('dpT',Object.entries(PRINT_TYPES).map(([v,x])=>({v,t:x.label})),'invoice'))}</div><div id="dpF" class="mt"></div></div>
    <div class="note">"2 copies on A4" prints two copies on one A4 page (for example Customer copy and Office copy) with a cut line in between. A long invoice shrinks automatically to fit. Margins are in mm from the paper edge. In letterhead "background" mode, the blank space at top / bottom is set from the letterhead fields.</div>`;
   const draw=()=>{const k=V('dpT'),p=P[k];$('#dpF').innerHTML=`<div class="grid">${F('Print title',inp('dpTi',p.title,'text','placeholder="Blank = no title"'),'wide')}
-    ${F('Paper',sel('dpPa',[{v:'A4',t:'A4 (full page)'},{v:'A4dual',t:'2 copies on A4 landscape — side by side (long invoices continue on next page)'},{v:'A5',t:'A5'},{v:'thermal',t:'Thermal 80mm'}],p.paper==='A4dual_v'?'A4dual':p.paper))}${F('Orientation',sel('dpOr',[{v:'portrait',t:'Portrait'},{v:'landscape',t:'Landscape'}],p.orientation))}
+    ${F('Paper',sel('dpPa',[{v:'A4',t:'A4 (full page)'},{v:'A4dual',t:'2 copies on A4 landscape — side by side (long invoices continue on next page)'},{v:'A5',t:'A5'},{v:'thermal',t:'Thermal 80mm'}],p.paper==='A4dual_v'?'A4dual':p.paper))}${F('Orientation',sel('dpOr',[{v:'auto',t:'Auto (zyada columns = landscape, kam = portrait)'},{v:'portrait',t:'Portrait'},{v:'landscape',t:'Landscape'}],p.orientation))}
     ${F('Letterhead',sel('dpLh',[{v:'none',t:'None'},{v:'header',t:'As top header'},{v:'background',t:'Full page background'}],p.letterhead))}${F('Copies (not used on 2-copy paper)',inp('dpCp',p.copies,'number','min="1" max="4"'))}
     ${F('Show logo',sel('dpLg',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showLogo?'1':'0'))}${F('Principal logo',sel('dpPl',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showPrincipal?'1':'0'))}${F('Company name / address',sel('dpCo',[{v:'1',t:'Yes'},{v:'0',t:'No'}],p.showCompany?'1':'0'))}${F('Font size',inp('dpFs',p.fontSize,'number'))}
     ${F('Margin top (mm)',inp('dpMT',p.mTop??10,'number'))}${F('Margin right (mm)',inp('dpMR',p.mRight??10,'number'))}${F('Margin bottom (mm)',inp('dpMB',p.mBottom??10,'number'))}${F('Margin left (mm)',inp('dpML',p.mLeft??10,'number'))}
