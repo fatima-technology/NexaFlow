@@ -1781,18 +1781,25 @@ function printFooter(P){
    `<div class="pd">Printed ${esc(nowStamp())}${ME?' by '+esc(ME.name||ME.username):''} • ${esc(S().devCredit||'')}</div>`;
 }
 /* Auto orientation: zyada columns (7+) wali table landscape, baqi portrait */
-function autoLand(body){
-  try{const t=document.createElement('template');t.innerHTML=(Array.isArray(body)?body:[body]).join('');let mx=0;
-    t.content.querySelectorAll('table').forEach(tb=>{if(tb.matches('.kv,.tot'))return;tb.querySelectorAll('tr').forEach(tr=>{let n=0;tr.querySelectorAll(':scope>th,:scope>td').forEach(c=>{n+=parseInt(c.getAttribute('colspan')||'1',10)||1});if(n>mx)mx=n})});
-    return mx>=7}catch(e){return false}}
+function autoLand(body,fs,usablePx){
+  /* asal width naap kar: jo table A4 portrait mein aaram se fit ho wo portrait, warna landscape */
+  let host=null;
+  try{host=document.createElement('div');host.style.cssText='position:absolute;left:-99999px;top:0;visibility:hidden;font-family:Arial,Helvetica,sans-serif;font-size:'+(fs-1)+'px';
+    host.innerHTML='<style>.ftm table{border-collapse:collapse}.ftm th,.ftm td{border:1px solid #000;padding:4px 6px;vertical-align:top}.ftm th{font-weight:700}.ftm td.n,.ftm th.n{white-space:nowrap}</style><div class="ftm">'+(Array.isArray(body)?body:[body]).join('')+'</div>';
+    document.body.appendChild(host);let mx=0;
+    host.querySelectorAll('.ftm table').forEach(tb=>{if(tb.matches('.kv,.tot'))return;
+      tb.style.width='min-content';const a=tb.getBoundingClientRect().width;tb.style.width='max-content';const b=tb.getBoundingClientRect().width;
+      mx=Math.max(mx,a+0.5*(b-a))});
+    return mx>usablePx}
+  catch(e){return false}finally{if(host&&host.parentNode)host.parentNode.removeChild(host)}}
 function printDoc(type,body,o){
   if(window.NexaApk){toast('Phone se print nahi hota — PDF ka button istemal karein (invoice ke liye 🖨️ PDF bana deta hai).',true);return}
   o=o||{};const s=S();const P=Object.assign({},defaultPrint()[type]||defaultPrint().report,s.print[type]||{});
   const title=o.title!==undefined?(type==='report'&&P.title&&o.title?P.title+' — '+o.title:o.title):(P.title||'');
-  const paper=(P.paper==='A4dual_v'?'A4dual':P.paper)||'A4';const dual=paper==='A4dual';const land=P.orientation==='auto'?autoLand(body):P.orientation==='landscape';
-  const lhBg=P.letterhead==='background'&&s.letterhead;const fs=N(P.fontSize)||12;
+  const paper=(P.paper==='A4dual_v'?'A4dual':P.paper)||'A4';const dual=paper==='A4dual';const lhBg=P.letterhead==='background'&&s.letterhead;const fs=N(P.fontSize)||12;
   const mm=(v,d)=>{const x=parseFloat(v);return isFinite(x)&&x>=0?x:d};
   const mT=mm(P.mTop,10),mR=mm(P.mRight,10),mB=mm(P.mBottom,10),mL=mm(P.mLeft,10);
+  const land=P.orientation==='auto'?autoLand(body,fs,((paper==='A5'?148:210)-mL-mR)*96/25.4):P.orientation==='landscape';
   const top=lhBg?mm(P.lhTop,38):mT,bot=lhBg?mm(P.lhBottom,22):mB;
   const labels=String(P.copyLabels||'').split(',').map(x=>x.trim()).filter(Boolean);
   let W=210,H=297,pageCss;
@@ -1871,7 +1878,7 @@ function exportExcel(name,cols,rows,foot){
 function exportPDF(name,cols,rows,foot,sub){
   if(!window.jspdf||!window.jspdf.jsPDF)return toast('PDF library did not load. Use the Print button and choose "Save as PDF".',true);
   const P=Object.assign({},defaultPrint().report,S().print.report||{});
-  const land=P.orientation==='landscape'||(P.orientation==='auto'&&cols.length>=7)||cols.length>7;
+  const land=P.orientation==='landscape'||(P.orientation==='auto'&&cols.length>=9);
   const doc=new window.jspdf.jsPDF({orientation:land?'landscape':'portrait',unit:'mm',format:P.paper==='A5'?'a5':'a4'});
   const W=doc.internal.pageSize.getWidth();let y=12;const s=S();
   try{if(P.showLogo&&s.logo)doc.addImage(s.logo,'JPEG',10,6,18,18)}catch(e){}
@@ -3888,20 +3895,13 @@ const REPORTS={
     const l=base.map(s=>[s,shopDue(s.id)]).filter(x=>!V('rO')||x[1]>0.5).sort((a,b)=>b[1]-a[1]);
     return{cols:[{t:'Shop'},{t:'Owner'},{t:'Phone'},{t:'Route'},{t:'Booker'},{t:'Limit',n:1},{t:'Outstanding',n:1}],rows:l.map(([s,d])=>[s.name,s.owner||'',s.phone||'',s.route||'',(byId('users',s.bookerId)||{}).name||'',N(s.creditLimit),d]),foot:['Total '+l.length,'','','','','',sum(l,x=>x[1])],ids:l.map(x=>x[0].id),sub:'Shop wise'+(V('rB')?' • Booker '+bookerName(V('rB')):'')+(V('rR')?' • Route '+V('rR'):''),html:'<p class="small muted">Shop wise: kisi bhi shop par click karein to uska ledger khul jayega.</p>'}},
     a:(out,R)=>out.querySelectorAll('tbody tr').forEach((tr,i)=>{if(!R.ids||!R.ids[i])return;tr.classList.add('clk');tr.title='Open ledger';tr.onclick=()=>showLedger(R.ids[i])})},
-  sales:{t:'Sales (invoice wise)',f:()=>dateRange('r')+F('Booker',sel('rB',usersByRole('booker').map(u=>({v:u.id,t:u.name||u.username})),'','All')),b:()=>{const l=activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))&&(!V('rB')||i.bookerId===V('rB')));
-    return{cols:[{t:'Inv #'},{t:'Date'},{t:'Shop'},{t:'Booker'},{t:'Type'},{t:'Gross',n:1},{t:'Discount',n:1},{t:'Tax',n:1},{t:'Net',n:1}],rows:l.map(i=>[i.no,fmtDate(i.date),i.shopName,i.bookerName,i.payType,i.gross,i.discount,i.tax,i.net]),foot:['Total',l.length,'','','',sum(l,i=>i.gross),sum(l,i=>i.discount),sum(l,i=>i.tax),sum(l,i=>i.net)],sub:fmtDate(V('rFrom'))+' to '+fmtDate(V('rTo'))}}},
   productSales:{t:'Product wise sales',f:()=>dateRange('r')+F('Brand',sel('rBr',[...new Set(DB.products.map(p=>p.brand).filter(Boolean))],'','All')),b:()=>{const a={};activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))).forEach(i=>i.items.forEach(it=>{if(V('rBr')&&it.brand!==V('rBr'))return;const x=a[it.productId]=a[it.productId]||{n:it.name,b:it.brand,pk:it.packing,pcs:0,amt:0,cost:0};x.pcs+=N(it.pcs);x.amt+=N(it.gross)-N(it.disc);x.cost+=N(it.pcs)*N(it.cost)}));
     const l=Object.values(a).sort((x,y)=>y.amt-x.amt);return{cols:[{t:'Product'},{t:'Brand'},{t:'Qty'},{t:'Pcs',n:1},{t:'Sales',n:1},{t:'Cost',n:1},{t:'Profit',n:1}],rows:l.map(x=>[x.n,x.b,splitPcs({packing:x.pk},x.pcs),x.pcs,x.amt,x.cost,x.amt-x.cost]),foot:['Total','','',sum(l,x=>x.pcs),sum(l,x=>x.amt),sum(l,x=>x.cost),sum(l,x=>x.amt-x.cost)]}}},
   booker:{t:'Booker performance',f:()=>dateRange('r'),b:()=>{const rows=usersByRole('booker').map(b=>{const iv=activeInv().filter(i=>i.bookerId===b.id&&inRange(i.date,V('rFrom'),V('rTo')));return[b.name||b.username,iv.length,new Set(iv.map(i=>i.shopId)).size,sum(iv,i=>i.net),sum(iv,i=>i.discount),sum(approvedRec().filter(r=>r.collectorId===b.id&&inRange(r.date,V('rFrom'),V('rTo'))),r=>r.amount)]});
     return{cols:[{t:'Booker'},{t:'Invoices',n:1},{t:'Shops',n:1},{t:'Sales',n:1},{t:'Discount',n:1},{t:'Recovery',n:1}],rows,foot:['Total',sum(rows,r=>r[1]),'',sum(rows,r=>r[3]),sum(rows,r=>r[4]),sum(rows,r=>r[5])]}}},
-  recovery:{t:'Recovery report',f:()=>dateRange('r')+F('Collector',sel('rC',DB.users.filter(u=>u.role!=='developer').map(u=>({v:u.id,t:u.name||u.username})),'','All'))+F('Status',sel('rS',['approved','pending','rejected'],'approved')),b:()=>{
-    const l=DB.recoveries.filter(r=>inRange(r.date,V('rFrom'),V('rTo'))&&(!V('rC')||r.collectorId===V('rC'))&&r.status===V('rS'));const c=DB.collections.filter(x=>inRange(x.date,V('rFrom'),V('rTo'))&&(!V('rC')||x.smId===V('rC')));
-    const rows=[...l.map(r=>[fmtDate(r.date),'Recovery',r.shopName,r.collector,r.method,r.amount,r.short]),...(V('rS')==='approved'?c.map(x=>[fmtDate(x.date),'Supply man',x.shopName,x.supplyman,'Cash',x.amount,0]):[])];
-    return{cols:[{t:'Date'},{t:'Type'},{t:'Shop'},{t:'Collector'},{t:'Method'},{t:'Amount',n:1},{t:'Short',n:1}],rows,foot:['Total','','','','',sum(rows,r=>r[5]),sum(rows,r=>r[6])]}}},
   stock:{t:'Stock report',f:()=>F('Stock as of date',inp('rStockDate',today(),'date'))+F('Brand',sel('rBr',[...new Set(DB.products.map(p=>p.brand).filter(Boolean))],'','All')),b:()=>{const asOf=V('rStockDate')||today();const l=DB.products.filter(p=>!V('rBr')||p.brand===V('rBr')).map(p=>{const s=stockAsOf(p.id,asOf),c=costPerPc(p.id);return[p.name,p.brand||'',p.packing,splitPcs(p,s),s,r2(c),N(p.tradePc),r2(Math.max(0,s)*c)]});
     return{cards:[['Stock as of',fmtDate(asOf)],['Products',l.length],['Total pieces',sum(l,r=>r[4])],['Stock value (estimated)',money(sum(l,r=>r[7]))]],cols:[{t:'Product'},{t:'Brand'},{t:'Pack',n:1},{t:'Stock'},{t:'Pcs',n:1},{t:'Cost/pc',n:1},{t:'Trade/pc',n:1},{t:'Value',n:1}],rows:l,foot:['Total','','','',sum(l,r=>r[4]),'','',sum(l,r=>r[7])],sub:'Historical stock as of '+fmtDate(asOf)}}},
   discount:{t:'Discount report',f:()=>dateRange('r'),b:()=>{const l=activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))&&N(i.discount)>0);return{cols:[{t:'Inv #'},{t:'Date'},{t:'Shop'},{t:'Booker'},{t:'Gross',n:1},{t:'Discount',n:1},{t:'Net',n:1}],rows:l.map(i=>[i.no,fmtDate(i.date),i.shopName,i.bookerName,i.gross,i.discount,i.net]),foot:['Total','','','',sum(l,i=>i.gross),sum(l,i=>i.discount),sum(l,i=>i.net)]}}},
-  tax:{t:'Shop wise tax',f:()=>dateRange('r'),b:()=>{const a={};activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))).forEach(i=>{const x=a[i.shopId]=a[i.shopId]||{n:i.shopName,c:0,s:0,t:0};x.c++;x.s+=N(i.net);x.t+=N(i.tax)});const l=Object.values(a);return{cols:[{t:'Shop'},{t:'Invoices',n:1},{t:'Sales',n:1},{t:'Tax',n:1}],rows:l.map(x=>[x.n,x.c,x.s,x.t]),foot:['Total',sum(l,x=>x.c),sum(l,x=>x.s),sum(l,x=>x.t)]}}},
   expenses:{t:'Expense report',f:()=>dateRange('r')+F('Head',sel('rH',[...new Set(DB.expenses.map(e=>e.head))],'','All')),b:()=>{const l=DB.expenses.filter(e=>inRange(e.date,V('rFrom'),V('rTo'))&&(!V('rH')||e.head===V('rH')));const h={};l.forEach(e=>h[e.head]=(h[e.head]||0)+N(e.amount));
     return{cards:Object.entries(h).map(([k,v])=>[k,money(v)]),cols:[{t:'Date'},{t:'Head'},{t:'Amount',n:1},{t:'Account'},{t:'Note'}],rows:l.map(e=>[fmtDate(e.date),e.head,e.amount,(byId('accounts',e.accountId)||{}).name||'',e.note||'']),foot:['Total','',sum(l,e=>e.amount),'','']}}},
   pnl:{t:'Profit & loss',f:()=>dateRange('r'),b:()=>{const p=pnl(V('rFrom'),V('rTo'));
@@ -3929,8 +3929,7 @@ const REPORTS={
       rows,foot:['Total','',r2(T.s),r2(T.r),r2(T.rt),r2(T.p),r2(T.e),r2(T.i),r2(T.o),r2(cash),r2(cr)],sub:(from?fmtDate(from):'Start')+' to '+fmtDate(to)}}},
   brand:{t:'Brand wise profit',f:()=>dateRange('r'),b:()=>{const a={};activeInv().filter(i=>inRange(i.date,V('rFrom'),V('rTo'))).forEach(i=>i.items.forEach(it=>{const k=it.brand||'—';const x=a[k]=a[k]||{s:0,c:0};x.s+=N(it.gross)-N(it.disc);x.c+=N(it.pcs)*N(it.cost)}));const l=Object.entries(a);
     return{cols:[{t:'Brand'},{t:'Sales',n:1},{t:'Cost',n:1},{t:'Profit',n:1},{t:'Margin %',n:1}],rows:l.map(([k,x])=>[k,x.s,x.c,x.s-x.c,x.s?r2((x.s-x.c)/x.s*100):0]),foot:['Total',sum(l,x=>x[1].s),sum(l,x=>x[1].c),sum(l,x=>x[1].s-x[1].c),'']}}},
-  returns:{t:'Returns report',f:()=>dateRange('r'),b:()=>{const l=DB.returns.filter(r=>inRange(r.date,V('rFrom'),V('rTo')));return{cols:[{t:'Date'},{t:'Kind'},{t:'Shop'},{t:'Product'},{t:'Pcs',n:1},{t:'Amount',n:1},{t:'Settle'},{t:'Reason'}],rows:l.map(r=>[fmtDate(r.date),r.kind,r.shopName,r.productName,r.pcs,r.amount,r.settle,r.reason||'']),foot:['Total','','','',sum(l,r=>r.pcs),sum(l,r=>r.amount),'','']}}},
-  activity:{t:'Activity log',f:()=>dateRange('r',addDays(today(),-7),today())+F('User',sel('rU',DB.users.map(u=>u.username),'','All')),b:()=>{const l=DB.activity.filter(a=>inRange(a.at.slice(0,10),V('rFrom'),V('rTo'))&&(!V('rU')||a.user===V('rU')));return{cols:[{t:'Time'},{t:'User'},{t:'Module'},{t:'Action'},{t:'Record'},{t:'Detail'},{t:'Old value'},{t:'New value'}],rows:l.map(a=>[a.at,a.user,a.module,a.action,a.record,a.details,a.before||'',a.after||''])}}}
+  returns:{t:'Returns report',f:()=>dateRange('r'),b:()=>{const l=DB.returns.filter(r=>inRange(r.date,V('rFrom'),V('rTo')));return{cols:[{t:'Date'},{t:'Kind'},{t:'Shop'},{t:'Product'},{t:'Pcs',n:1},{t:'Amount',n:1},{t:'Settle'},{t:'Reason'}],rows:l.map(r=>[fmtDate(r.date),r.kind,r.shopName,r.productName,r.pcs,r.amount,r.settle,r.reason||'']),foot:['Total','','','',sum(l,r=>r.pcs),sum(l,r=>r.amount),'','']}}}
 };
 // Give every report its own independently configurable print format.
 Object.entries(REPORTS).forEach(([key, report])=>{
@@ -4365,10 +4364,11 @@ VIEWS.taxreport=el=>{
     const inv=[].concat(...sets.map(x=>x.inv.map(i=>({...i,_co:x.name}))));
     const taxable=sum(inv,i=>N(i.net)-N(i.tax)),tax=sum(inv,i=>i.tax);
     const mo={};inv.forEach(i=>{const k=String(i.date).slice(0,7);const o=mo[k]=mo[k]||{n:0,taxable:0,tax:0,gross:0};o.n++;o.taxable+=N(i.net)-N(i.tax);o.tax+=N(i.tax);o.gross+=N(i.net)});
+    const sh={};inv.forEach(i=>{const k=(i._co||'')+'|'+(i.shopId||i.shopName);const o=sh[k]=sh[k]||{n:i.shopName||'',c:0,s:0,t:0};o.c++;o.s+=N(i.net);o.t+=N(i.tax)});const shL=Object.values(sh).sort((a,b)=>b.s-a.s);
     const withTax=inv.filter(i=>N(i.tax)>0),noTax=inv.filter(i=>!N(i.tax));
     return{cards:[['Taxable sales (tax se pehle)',money(taxable)],['Sales tax collected',money(tax)],['Kul bill amount',money(sum(inv,i=>i.net))],['Tax wale / bina tax invoices',withTax.length+' / '+noTax.length]],
       sub:sets.map(x=>x.name+(x.ntn?' (NTN '+x.ntn+')':'')+' • tax '+fmt(x.rate)+'%').join(' | ')+' • '+fmtDate(f)+' se '+fmtDate(t),
-      html:`<h4 class="mt">Mahine-wise tax summary</h4>`+table([{t:'Mahina'},{t:'Invoices',n:1},{t:'Taxable sales',n:1},{t:'Sales tax',n:1},{t:'Total bill',n:1}],Object.keys(mo).sort().map(k=>[k,mo[k].n,fmt(mo[k].taxable),fmt(mo[k].tax),fmt(mo[k].gross)]),['Total',inv.length,fmt(taxable),fmt(tax),fmt(sum(inv,i=>i.net))])+`<p class="small muted mt">Purchase par tax (input tax) abhi alag record nahi hota; ye report sirf sales ka tax dikhati hai. Tax % Developer control mein hai.</p><h4 class="mt">Invoice-wise detail</h4>`,
+      html:`<h4 class="mt">Shop-wise tax summary</h4>`+table([{t:'Shop'},{t:'Invoices',n:1},{t:'Sales',n:1},{t:'Tax',n:1}],shL.map(x=>[esc(x.n),x.c,fmt(x.s),fmt(x.t)]),['Total',inv.length,fmt(sum(inv,i=>i.net)),fmt(tax)])+`<h4 class="mt">Mahine-wise tax summary</h4>`+table([{t:'Mahina'},{t:'Invoices',n:1},{t:'Taxable sales',n:1},{t:'Sales tax',n:1},{t:'Total bill',n:1}],Object.keys(mo).sort().map(k=>[k,mo[k].n,fmt(mo[k].taxable),fmt(mo[k].tax),fmt(mo[k].gross)]),['Total',inv.length,fmt(taxable),fmt(tax),fmt(sum(inv,i=>i.net))])+`<p class="small muted mt">Purchase par tax (input tax) abhi alag record nahi hota; ye report sirf sales ka tax dikhati hai. Tax % Developer control mein hai.</p><h4 class="mt">Invoice-wise detail</h4>`,
       cols:[{t:'Company'},{t:'Inv #'},{t:'Date'},{t:'Customer'},{t:'Taxable',n:1},{t:'Tax',n:1},{t:'Total',n:1}],
       rows:inv.sort((a,b)=>String(a.date).localeCompare(b.date)).map(i=>[i._co,i.no,fmtDate(i.date),i.shopName||'',r2(N(i.net)-N(i.tax)),N(i.tax),N(i.net)]),foot:['Total','','','',taxable,tax,sum(inv,i=>i.net)]}};
   reportBlock(el,{title:'Tax report (sales tax)',printType:'report',filters:dateRange('tx',thisMonth()+'-01',today())+(CO.on?F('Company',sel('txC',[{v:'cur',t:'Sirf ye company'},{v:'all',t:'Sab companies'}],'cur')):''),build:mk});
