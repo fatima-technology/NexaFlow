@@ -1806,6 +1806,23 @@ function printDoc(type,body,o){
   if(paper==='thermal'){W=80;H=0;pageCss='80mm auto'}
   else if(paper==='A4dual'){W=297;H=210;pageCss='A4 landscape'}
   else{const bs=paper==='A5'?[148,210]:[210,297];[W,H]=land?[bs[1],bs[0]]:bs;pageCss=paper+' '+(land?'landscape':'portrait')}
+  const pro=/^report|^dailySummary$|^ledger$|^investor$/.test(type)&&paper!=='thermal'&&!dual;
+  let acc=(getComputedStyle(document.documentElement).getPropertyValue('--accent')||'').trim();if(!/^#[0-9a-f]{6}$/i.test(acc))acc='#1f3a5f';
+  const proCss=pro?`
+  .doc.pro{--ac:${acc};--tint:color-mix(in srgb,${acc} 10%,#fff);--tint2:color-mix(in srgb,${acc} 20%,#fff)}
+  .doc.pro .ph2{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}.doc.pro .ph2 .l{display:flex;gap:10px;align-items:center;min-width:0}
+  .doc.pro .ph2 .lg{height:50px;max-width:90px;object-fit:contain}.doc.pro .cn{font-size:${fs+6}px;font-weight:800;color:var(--ac);line-height:1.1}.doc.pro .cd{font-size:${fs-2}px;color:#444;margin-top:3px;line-height:1.35}
+  .doc.pro .ph2 .r{text-align:right;flex:none;max-width:52%}.doc.pro .rtl{font-size:${fs+5}px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#111}.doc.pro .rs{font-size:${fs-1}px;color:#333;margin-top:3px}.doc.pro .rm{font-size:${fs-3}px;color:#666;margin-top:3px}
+  .doc.pro .bar{height:4px;background:var(--ac);margin:8px 0 10px;border-radius:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .doc.pro .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(${paper==='A5'?110:150}px,1fr));gap:8px;margin:2px 0 10px}
+  .doc.pro .kb{border:1px solid var(--tint2);border-left:4px solid var(--ac);background:var(--tint);border-radius:4px;padding:6px 9px}
+  .doc.pro .kb small{display:block;font-size:${fs-3}px;color:#555;text-transform:uppercase;letter-spacing:.4px}.doc.pro .kb b{display:block;font-size:${fs+3}px;margin-top:2px;color:#111}
+  .doc.pro table.rt th{background:var(--tint2);color:#111;border-color:#9aa3b2;font-size:${fs-1}px;text-transform:uppercase;letter-spacing:.3px}
+  .doc.pro table.rt td{border-color:#d3d8e0}.doc.pro table.rt tbody tr:nth-child(even) td{background:var(--tint)}
+  .doc.pro table.rt tfoot td{background:var(--tint2);border-top:2px solid var(--ac);font-weight:800;font-size:${fs}px}
+  .doc.pro .neg{color:#b42318;font-weight:600}.doc.pro h4{color:var(--ac);border-bottom:1px solid var(--tint2);padding-bottom:2px}
+  .doc.pro .sig{margin-top:30px}.doc.pro .pd{display:flex;justify-content:space-between;border-top:1px solid #bbb;padding-top:4px;margin-top:10px;text-align:left}
+  .pgn{position:absolute;left:0;width:100%;text-align:center;font-size:${fs-2}px;color:#555}`:'';
   const css=`@page{size:${pageCss};margin:0}
   *{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:${fs}px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .pg{width:${paper==='thermal'?'76mm':'100%'};border-collapse:collapse;break-after:page;page-break-after:always}.pg:last-of-type{break-after:auto;page-break-after:auto}
@@ -1829,8 +1846,14 @@ function printDoc(type,body,o){
   .doc .pf{text-align:center;margin-top:10px;font-size:${fs-1}px}.doc .pd{text-align:center;margin-top:8px;padding-top:4px;border-top:1px solid #ccc;font-size:9px;color:#666}
   .doc .kv td{padding:4px 6px}.doc .kv td:last-child{text-align:right;font-weight:700}
   .doc h4{margin:12px 0 2px;font-size:${fs+1}px}.doc .pbreak{break-before:page;page-break-before:always}
-  ${paper==='thermal'?'.doc .meta{grid-template-columns:1fr}.doc .tot{width:100%}.doc .sig{display:none}':''}`;
-  const one=(b,label)=>`<div class="doc">${label?`<div class="cl">${esc(label)}</div>`:''}${printHeader(P,title,o.sub)}${b}${printFooter(P)}</div>`;
+  ${paper==='thermal'?'.doc .meta{grid-template-columns:1fr}.doc .tot{width:100%}.doc .sig{display:none}':''}${proCss}`;
+  const proHeader=()=>{const d=new Date(),rid='RPT-'+dstr(d).replace(/-/g,'')+'-'+pad(d.getHours())+pad(d.getMinutes());
+    const lh=P.letterhead==='header'&&s.letterhead?`<img class="lh-top" src="${s.letterhead}">`:'';
+    return lh+`<div class="ph2"><div class="l">${P.showLogo&&s.logo?`<img class="lg" src="${s.logo}">`:''}${P.showCompany!==false?`<div><div class="cn">${esc(s.companyName)}</div><div class="cd">${[s.address,s.phone&&('Ph: '+s.phone),s.ntn&&('NTN: '+s.ntn),s.email].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ')}</div></div>`:''}</div>
+      <div class="r"><div class="rtl">${esc(title||'Report')}</div>${o.sub?`<div class="rs">${o.sub}</div>`:''}<div class="rm">Report # ${rid} &nbsp;•&nbsp; Printed ${esc(nowStamp())}${ME?' by '+esc(ME.name||ME.username):''}</div></div></div><div class="bar"></div>`};
+  const proFooter=()=>{let sg=String(P.signatures||'').split(',').map(x=>x.trim()).filter(Boolean);if(sg.join()==='Prepared by,Approved by')sg=['Prepared by','Checked by','Approved by'];
+    return (sg.length?`<div class="sig">${sg.map(x=>`<div><span></span>${esc(x)}</div>`).join('')}</div>`:'')+(P.footer?`<div class="pf">${esc(P.footer)}</div>`:'')+`<div class="pd"><span>${esc(s.companyName)}</span><span>${esc(s.devCredit||'Developed by Fatima-Tech')}</span></div>`};
+  const one=(b,label)=>pro?`<div class="doc pro">${proHeader()}${b}${proFooter()}</div>`:`<div class="doc">${label?`<div class="cl">${esc(label)}</div>`:''}${printHeader(P,title,o.sub)}${b}${printFooter(P)}</div>`;
   const bodies=Array.isArray(body)?body:[body];let html='';
   if(dual){if(lhBg)html+=`<img class="lhfix2" style="left:0" src="${s.letterhead}"><img class="lhfix2" style="left:${W/2}mm" src="${s.letterhead}">`;
     bodies.forEach(b=>{const l=[labels[0]||'',labels[1]||labels[0]||''];html+=`<table class="pg"><thead><tr><td style="height:${top}mm"></td></tr></thead><tbody><tr><td class="pgc"><table class="two"><tbody><tr>${l.map(x=>`<td>${one(b,x)}</td>`).join('')}</tr></tbody></table></td></tr></tbody><tfoot><tr><td style="height:${bot}mm"></td></tr></tfoot></table>`})}
@@ -1857,7 +1880,22 @@ function printDoc(type,body,o){
       try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}};
   }else{fr.style.cssText='position:fixed;left:-20000px;top:0;width:1200px;height:900px;border:0;visibility:hidden';document.body.appendChild(fr)}
   const d=fr.contentWindow.document;d.open();d.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title||s.companyName)}</title><style>${css}</style></head><body>${html}</body></html>`);d.close();
+  /* "Page k of N": har page ke neeche. N ko rows ki paimaish se andaza kar ke nikalte hain (browser CSS se page counter nahi deta) */
+  const pageNums=()=>{
+    if(!pro||d.querySelectorAll('.pg').length!==1||H<=0)return;
+    try{const doc=d.querySelector('.doc');if(!doc)return;const pxmm=96/25.4,C=(H-top-bot)*pxmm,dt=doc.getBoundingClientRect().top,db=doc.getBoundingClientRect().bottom;
+      const tbs=d.querySelectorAll('.doc table.rt');let n=1;
+      if(tbs.length===1&&tbs[0].tBodies[0]&&tbs[0].tBodies[0].rows.length){
+        const tb=tbs[0],rows=[...tb.tBodies[0].rows],hh=tb.tHead?tb.tHead.getBoundingClientRect().height:0;
+        let used=rows[0].getBoundingClientRect().top-dt;
+        rows.forEach(r=>{const h=r.getBoundingClientRect().height;if(used+h>C){n++;used=hh+h}else used+=h});
+        let rest=db-rows[rows.length-1].getBoundingClientRect().bottom;while(used+rest>C&&rest>0){n++;rest-=Math.max(1,C-hh);used=hh}
+      }else n=Math.max(1,Math.ceil((db-dt)/C));
+      d.body.style.position='relative';
+      for(let k=1;k<=n;k++){const e=d.createElement('div');e.className='pgn';e.style.top=(k*H-bot+2)+'mm';e.textContent='Page '+k+' of '+n;d.body.appendChild(e)}
+    }catch(e){console.error(e)}};
   const go=()=>{
+    pageNums();
     if(pv){setTimeout(()=>{try{
       /* preview ka size asli kaghaz jaisa: portrait = lamba, landscape = chaura (kam az kam poora ek page) */
       const ph=H>0?Math.round(H*96/25.4):0,ch=d.documentElement.scrollHeight;
@@ -1866,7 +1904,8 @@ function printDoc(type,body,o){
   const imgs=Array.from(d.images);let left=imgs.length;if(!left)setTimeout(go,150);else imgs.forEach(im=>{const done=()=>{if(--left===0)setTimeout(go,100)};im.complete?done():(im.onload=im.onerror=done)});
   return fr;
 }
-function tableHTMLPrint(cols,rows,foot){return`<table><thead><tr>${cols.map(c=>`<th class="${c.n?'n':''}">${esc(c.t)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map((v,i)=>`<td class="${cols[i]&&cols[i].n?'n':''}">${esc(v)}</td>`).join('')+'</tr>').join('')}</tbody>${foot?`<tfoot><tr>${foot.map((v,i)=>`<td class="${cols[i]&&cols[i].n?'n':''}"><b>${esc(v)}</b></td>`).join('')}</tr></tfoot>`:''}</table>`}
+const prtCell=v=>{const t=String(v==null?'':v);const m=/^(Rs\.?\s*)?-\s?(\d[\d,]*(?:\.\d+)?)(%?)$/.exec(t.trim());return m?`<span class="neg">(${esc((m[1]||'')+m[2]+m[3])})</span>`:esc(t)};
+function tableHTMLPrint(cols,rows,foot){return`<table class="rt"><thead><tr>${cols.map(c=>`<th class="${c.n?'n':''}">${esc(c.t)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map((v,i)=>`<td class="${cols[i]&&cols[i].n?'n':''}">${prtCell(v)}</td>`).join('')+'</tr>').join('')}</tbody>${foot?`<tfoot><tr>${foot.map((v,i)=>`<td class="${cols[i]&&cols[i].n?'n':''}"><b>${prtCell(v)}</b></td>`).join('')}</tr></tfoot>`:''}</table>`}
 
 /* ---------- Excel / PDF export ---------- */
 function exportExcel(name,cols,rows,foot){
@@ -2261,7 +2300,7 @@ function reportBlock(el,def){
   const run=()=>{R=def.build();out.innerHTML=(R.cards?`<div class="kpis">${R.cards.map(c=>`<div class="kpi"><small>${esc(c[0])}</small><b>${c[1]}</b></div>`).join('')}</div>`:'')+(R.html||'')+(R.cols?table(R.cols,R.rows.map(r=>r.map(v=>typeof v==='number'?fmt(v):esc(v))),R.foot&&R.foot.map(v=>typeof v==='number'?fmt(v):esc(v))):'');def.after&&def.after(out,R)};
   el.querySelector('[data-r=run]')&&(el.querySelector('[data-r=run]').onclick=run);
   const fx=a=>a.map(v=>typeof v==='number'?fmt(v):v);
-  el.querySelector('[data-r=print]').onclick=()=>{if(!R)run();printDoc(def.printType||'report',R.printBody||((R.cards?`<table class="kv">${R.cards.map(c=>`<tr><td>${esc(c[0])}</td><td>${c[1]}</td></tr>`).join('')}</table>`:'')+(R.cols?tableHTMLPrint(R.cols,R.rows.map(fx),R.foot&&fx(R.foot)):'')),{title:(def.printType&&def.printType!=='report'?undefined:def.title),sub:R.sub})};
+  el.querySelector('[data-r=print]').onclick=()=>{if(!R)run();printDoc(def.printType||'report',R.printBody||((R.cards?`<div class="kp">${R.cards.map(c=>`<div class="kb"><small>${esc(c[0])}</small><b>${prtCell(c[1])}</b></div>`).join('')}</div>`:'')+(R.cols?tableHTMLPrint(R.cols,R.rows.map(fx),R.foot&&fx(R.foot)):'')),{title:(def.printType&&def.printType!=='report'?undefined:def.title),sub:R.sub})};
   el.querySelector('[data-r=xls]').onclick=()=>{if(!R)run();if(!R.cols)return toast('Excel is not available for this report.',true);exportExcel(def.title,R.cols,R.rows,R.foot)};
   el.querySelector('[data-r=pdf]').onclick=()=>{if(!R)run();if(!R.cols)return toast('Use the Print button and choose Save as PDF.',true);exportPDF(def.title,R.cols,R.rows.map(fx),R.foot&&fx(R.foot),R.sub)};
   run();return{run};
