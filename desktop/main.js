@@ -87,6 +87,25 @@ ipcMain.handle('nexa-print', async (e, opt) => {
     });
   } catch (err) { cleanup(); return { ok: false, why: String(err && err.message || err) }; }
 });
+/* Print preview (Chrome jaisa): PDF bana kar Chromium ke apne PDF viewer mein kholte hain (pages, zoom, Print, Save) */
+ipcMain.handle('nexa-print-pdf', async (e, opt) => {
+  opt = opt || {};
+  const os = require('os');
+  const base = path.join(os.tmpdir(), 'nexaflow-preview-' + Date.now());
+  fs.writeFileSync(base + '.html', String(opt.html || ''), 'utf8');
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    await pw.loadFile(base + '.html');
+    await new Promise(r => setTimeout(r, 250));
+    const buf = await pw.webContents.printToPDF({ landscape: !!opt.landscape, pageSize: opt.paper === 'A5' ? 'A5' : 'A4', printBackground: true, margins: { marginType: 'none' } });
+    fs.writeFileSync(base + '.pdf', buf);
+    try { pw.destroy(); } catch (err) {}
+    const v = new BrowserWindow({ width: 1100, height: 850, autoHideMenuBar: true, title: 'Print preview', icon: path.join(__dirname, 'icon.ico'), webPreferences: { plugins: true, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    v.loadURL(pathToFileURL(base + '.pdf').href).catch(() => { try { shell.openPath(base + '.pdf'); v.destroy(); } catch (err2) {} });
+    v.on('closed', () => { try { fs.unlinkSync(base + '.pdf'); } catch (err) {} try { fs.unlinkSync(base + '.html'); } catch (err) {} });
+    return { ok: true };
+  } catch (err) { try { if (!pw.isDestroyed()) pw.destroy(); } catch (e2) {} return { ok: false, why: String(err && err.message || err) }; }
+});
 ipcMain.handle('nexa-latest', async () => {
   try {
     const r = await net.fetch('https://github.com/' + RELEASE_REPO + '/releases/latest/download/latest.yml', { headers: { 'Cache-Control': 'no-cache' } });
