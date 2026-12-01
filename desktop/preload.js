@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('nexaDesktop', {
   onUpdate: (cb) => ipcRenderer.on('nexa-update-status', (e, msg) => cb(msg)),
   reload: () => ipcRenderer.send('nexa-reload'),
   setTitleBar: (color, symbolColor) => ipcRenderer.send('nexa-titlebar', String(color), String(symbolColor)),
+  printHtml: (opt) => ipcRenderer.invoke('nexa-print', opt),
   winCtl: (action) => ipcRenderer.send('nexa-win', String(action)),
   onWinState: (cb) => ipcRenderer.on('nexa-win-state', (e, maximized) => cb(!!maximized)),
 });

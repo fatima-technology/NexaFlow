@@ -1843,11 +1843,18 @@ function printDoc(type,body,o){
     const close=()=>{if(ov.parentNode)ov.parentNode.removeChild(ov);document.removeEventListener('keydown',esc2)};
     document.addEventListener('keydown',esc2);
     ov.querySelector('#ppX').onclick=close;
-    ov.querySelector('#ppGo').onclick=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}};
+    ov.querySelector('#ppGo').onclick=()=>{
+      /* exe: orientation / paper seedha Electron ko; purani exe mein ya thermal par window.print() */
+      if(window.nexaDesktop&&nexaDesktop.printHtml&&paper!=='thermal'){
+        nexaDesktop.printHtml({html:'<!doctype html>'+fr.contentWindow.document.documentElement.outerHTML,landscape:dual||land,paper:paper==='A5'?'A5':'A4'}).then(r=>{if(r&&!r.ok&&r.why&&!/cancel/i.test(r.why))toast('Print nahi hua: '+r.why,true)}).catch(()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}});return}
+      try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}};
   }else{fr.style.cssText='position:fixed;left:-20000px;top:0;width:1200px;height:900px;border:0;visibility:hidden';document.body.appendChild(fr)}
   const d=fr.contentWindow.document;d.open();d.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title||s.companyName)}</title><style>${css}</style></head><body>${html}</body></html>`);d.close();
   const go=()=>{
-    if(pv){setTimeout(()=>{try{fr.style.height=Math.max(400,d.documentElement.scrollHeight+20)+'px'}catch(e){}},80);return}
+    if(pv){setTimeout(()=>{try{
+      /* preview ka size asli kaghaz jaisa: portrait = lamba, landscape = chaura (kam az kam poora ek page) */
+      const ph=H>0?Math.round(H*96/25.4):0,ch=d.documentElement.scrollHeight;
+      fr.style.height=(ph?Math.max(1,Math.ceil(ch/ph))*ph:Math.max(400,ch+20))+'px'}catch(e){}},80);return}
     setTimeout(()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){console.error(e)}setTimeout(()=>fr.remove(),60000)},60)};
   const imgs=Array.from(d.images);let left=imgs.length;if(!left)setTimeout(go,150);else imgs.forEach(im=>{const done=()=>{if(--left===0)setTimeout(go,100)};im.complete?done():(im.onload=im.onerror=done)});
   return fr;

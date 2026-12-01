@@ -69,6 +69,24 @@ let updating = false;
 function sendUpd(msg) { if (win && !win.isDestroyed()) win.webContents.send('nexa-update-status', msg); }
 // Sab se nayi release ka version. GitHub API ki jagah wohi latest.yml jo electron-updater padhta hai: is par API ki
 // rate limit (60/ghanta per IP, shared internet par jaldi khatam) nahi lagti aur CORS ka masla bhi nahi (main process).
+/* Print: page ka size / orientation Electron ko seedha batate hain (window.print() par bharosa nahi: wo @page orientation ignore kar sakta hai) */
+ipcMain.handle('nexa-print', async (e, opt) => {
+  opt = opt || {};
+  const os = require('os');
+  const f = path.join(os.tmpdir(), 'nexaflow-print-' + Date.now() + '.html');
+  fs.writeFileSync(f, String(opt.html || ''), 'utf8');
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const cleanup = () => { try { if (!pw.isDestroyed()) pw.destroy(); } catch (err) {} try { fs.unlinkSync(f); } catch (err) {} };
+  try {
+    await pw.loadFile(f);
+    await new Promise(r => setTimeout(r, 250));
+    const paper = opt.paper === 'A5' ? 'A5' : 'A4';
+    return await new Promise(resolve => {
+      pw.webContents.print({ silent: false, printBackground: true, landscape: !!opt.landscape, pageSize: paper, margins: { marginType: 'none' } },
+        (ok, why) => { cleanup(); resolve({ ok: !!ok, why: why || '' }); });
+    });
+  } catch (err) { cleanup(); return { ok: false, why: String(err && err.message || err) }; }
+});
 ipcMain.handle('nexa-latest', async () => {
   try {
     const r = await net.fetch('https://github.com/' + RELEASE_REPO + '/releases/latest/download/latest.yml', { headers: { 'Cache-Control': 'no-cache' } });
